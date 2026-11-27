@@ -9,6 +9,15 @@ interface PriceSparklineCardProps {
   data: PriceSparklineVisual;
 }
 
+function decodeText(raw: string): string {
+  return raw
+    .replace(/&amp;/g, "&")
+    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"');
+}
+
 function formatPrice(val: number, currency: string): string {
   if (!Number.isFinite(val)) return "—";
   const prefix = currency === "USD" ? "$" : `${currency} `;
@@ -289,7 +298,7 @@ export function PriceSparklineCard({ data }: PriceSparklineCardProps) {
                 <span className="font-mono text-[10px] text-amber-700 dark:text-amber-300 mr-1.5">
                   ● {c.date.slice(5)}
                 </span>
-                {c.title}
+                {decodeText(c.title)}
               </span>
               <ExternalLink className="h-3 w-3 shrink-0 text-muted-ink group-hover:text-ink" />
             </a>

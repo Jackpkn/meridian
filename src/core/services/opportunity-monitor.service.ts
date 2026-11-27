@@ -102,8 +102,15 @@ export class OpportunityMonitorService {
 
     // 4. Material Live Drawdown / Review Trigger Activations (Threshold-Gated, Zero Tick Spam)
     const isConservative = /conserv|preserv/i.test(profile.riskProfile);
-    const triggerMatch = profile.nextReviewTrigger.match(/(\d+(?:\.\d+)?)\s*%/);
-    const customDropThreshold = triggerMatch ? Number(triggerMatch[1]) : isConservative ? 6 : 10;
+    // Only extract percentage from move/drop trigger clauses (never weight-cap percentages like "25% weight")
+    const moveTriggerMatch = profile.nextReviewTrigger.match(
+      /(?:drops?|falls?|moves?)\s*(?:>|by|more\s+than)?\s*(\d+(?:\.\d+)?)\s*%/i
+    );
+    const customDropThreshold = moveTriggerMatch
+      ? Number(moveTriggerMatch[1])
+      : isConservative
+        ? 6
+        : 10;
 
     for (const h of profile.portfolio.holdings) {
       const sym = h.symbol.toUpperCase();
@@ -115,7 +122,9 @@ export class OpportunityMonitorService {
         ? Math.min(customDropThreshold, 6)
         : /crypto|digital/i.test(h.assetClass)
           ? 14
-          : Math.max(customDropThreshold, 8);
+          : /single/i.test(h.assetClass)
+            ? 10
+            : Math.min(Math.max(customDropThreshold, 7), 10);
 
       if (win.returnPct <= -dropThreshold || win.peakToTroughPct <= -(dropThreshold * 1.4)) {
         alerts.push({

@@ -81,4 +81,49 @@ describe("OpportunityMonitorService (Threshold-Only Proactive Alerts)", () => {
       )
     ).toBe(true);
   });
+
+  it("ignores weight-cap percentages in nextReviewTrigger so Elena Vance's live -14.06% NVDA drawdown triggers an alert", () => {
+    const elena = loadProfile("elena-vance");
+    const nvdaWindow: MarketMoveWindow = {
+      requestedSymbol: "NVDA",
+      resolvedSymbol: "NVDA",
+      provider: "yahoo",
+      currency: "USD",
+      lookbackDays: 30,
+      windowStart: "2026-10-26",
+      windowEnd: "2026-11-25",
+      startClose: 148,
+      endClose: 127.19,
+      returnPct: -14.06,
+      peakHigh: 152,
+      peakDate: "2026-10-28",
+      troughLow: 120,
+      troughDate: "2026-11-20",
+      peakToTroughPct: -21.05,
+      latestVolume: 1000,
+      averageVolume: 1000,
+      volumeZScore: 0,
+      bars: [],
+    };
+
+    // Mild -4% single-stock dip stays quiet
+    const quietAlerts = monitor.scanInvestor({
+      profile: elena,
+      liveWindows: { NVDA: { ...nvdaWindow, returnPct: -4.0, peakToTroughPct: -6.2 } },
+    });
+    expect(quietAlerts.some((a) => a.category === "trigger_breach" && a.symbol === "NVDA")).toBe(
+      false
+    );
+
+    // Live -14.06% NVDA move crosses the 10% single-stock threshold even though nextReviewTrigger says "25% weight"
+    const breachAlerts = monitor.scanInvestor({
+      profile: elena,
+      liveWindows: { NVDA: nvdaWindow },
+    });
+    expect(
+      breachAlerts.some(
+        (a) => a.category === "trigger_breach" && a.symbol === "NVDA" && a.severity === "high"
+      )
+    ).toBe(true);
+  });
 });

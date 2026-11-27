@@ -8,9 +8,11 @@ import {
   ArrowRight,
   Bell,
   Info,
+  Radio,
   RefreshCw,
 } from "lucide-react";
 import type { MonitorAlert } from "@/core/services/opportunity-monitor.service";
+import type { LiveTickerQuoteSummary } from "@/app/api/monitor/route";
 import { useWorkspace } from "@/components/layout/app-shell";
 import { useUiStore } from "@/store/ui-store";
 import { cn } from "@/lib/cn";
@@ -18,6 +20,9 @@ import { cn } from "@/lib/cn";
 interface MonitorResponse {
   liveScanned: boolean;
   scannedAt: string;
+  scanDurationMs: number;
+  scannedQuotes: LiveTickerQuoteSummary[];
+  fetchWarnings: string[];
   alertCount: number;
   alerts: MonitorAlert[];
 }
@@ -31,12 +36,17 @@ export function OpportunityMonitorPanel() {
   const query = useQuery({
     queryKey: ["opportunity-monitor", liveMode],
     queryFn: async () => {
-      const res = await fetch(liveMode ? "/api/monitor?live=true" : "/api/monitor");
+      const res = await fetch(
+        liveMode ? `/api/monitor?live=true&t=${Date.now()}` : "/api/monitor",
+        { cache: "no-store" }
+      );
       return res.json() as Promise<MonitorResponse>;
     },
   });
 
   const alerts = query.data?.alerts ?? [];
+  const quotes = query.data?.scannedQuotes ?? [];
+  const warnings = query.data?.fetchWarnings ?? [];
 
   const handleInvestigate = (alert: MonitorAlert) => {
     const inv = investors.find((i) => i.profile.investorId === alert.investorId);
@@ -55,8 +65,9 @@ export function OpportunityMonitorPanel() {
             <span>Proactive Opportunity &amp; Trigger Monitor</span>
           </div>
           <p className="mt-0.5 text-xs text-muted-ink">
-            Threshold-only alerts for hidden ETF look-through breaches, review triggers,
-            runway health, and excess cash opportunities — zero routine price spam.
+            Threshold-only alerts computed dynamically from live investor holdings,
+            ETF look-through rules, and live Yahoo Finance / Binance 30-day market
+            bars.
           </p>
         </div>
 
@@ -73,17 +84,67 @@ export function OpportunityMonitorPanel() {
           className="inline-flex items-center gap-1.5 rounded-xl border border-rule bg-linen/50 px-3 py-1.5 text-xs font-medium text-ink hover:border-accent/45 hover:bg-accent-soft/50 transition-colors disabled:opacity-50"
         >
           <RefreshCw
-            className={cn("h-3.5 w-3.5 text-accent", query.isFetching && "animate-spin")}
+            className={cn(
+              "h-3.5 w-3.5 text-accent",
+              query.isFetching && "animate-spin"
+            )}
           />
           <span>
             {query.isFetching
-              ? "Scanning Live Prices…"
+              ? "Scanning Yahoo & Binance…"
               : liveMode
-                ? "Re-Scan Live Triggers"
+                ? "Re-Scan Live Market Data"
                 : "Scan Live Market Triggers"}
           </span>
         </button>
       </div>
+
+      {/* Transparent Live Market Scan Proof Strip */}
+      {query.data?.liveScanned && quotes.length > 0 && (
+        <div className="rounded-xl border border-rule/80 bg-linen/30 px-3.5 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-ink">
+            <span className="inline-flex items-center gap-1.5 text-accent font-medium">
+              <Radio className="h-3 w-3" />
+              Live Feed Verified · {quotes.length} holdings scanned in{" "}
+              {query.data.scanDurationMs}ms
+            </span>
+            <span>
+              As of {quotes[0]?.windowEnd} ·{" "}
+              {new Date(query.data.scannedAt).toLocaleTimeString()}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {quotes.map((q) => {
+              const neg = q.returnPct < 0;
+              return (
+                <span
+                  key={q.symbol}
+                  title={`${q.provider} (${q.windowStart} → ${q.windowEnd}) · Close $${q.endClose} · Peak→Trough ${q.peakToTroughPct}%`}
+                  className="inline-flex items-center gap-1 rounded-md border border-rule bg-paper px-2 py-0.5 font-mono text-[10.5px] tabular-nums"
+                >
+                  <span className="font-semibold text-ink">{q.symbol}</span>
+                  <span
+                    className={cn(
+                      "font-medium",
+                      neg
+                        ? "text-rose-700 dark:text-rose-400"
+                        : "text-emerald-700 dark:text-emerald-400"
+                    )}
+                  >
+                    {q.returnPct >= 0 ? "+" : ""}
+                    {q.returnPct.toFixed(1)}%
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+          {warnings.length > 0 && (
+            <div className="font-mono text-[10px] text-amber-800 dark:text-amber-300">
+              Feed notices: {warnings.join(" · ")}
+            </div>
+          )}
+        </div>
+      )}
 
       {alerts.length === 0 ? (
         <div className="rounded-xl border border-rule/80 bg-linen/25 px-4 py-3 text-xs text-muted-ink">
@@ -101,7 +162,7 @@ export function OpportunityMonitorPanel() {
             const Icon = a.severity === "info" ? Info : AlertTriangle;
             const iconColor =
               a.severity === "high"
-                ? "text-rose-600 dark:text-rose-400"
+                ? "text-rose-700 dark:text-rose-400"
                 : a.severity === "medium"
                   ? "text-amber-700 dark:text-amber-300"
                   : "text-accent";
