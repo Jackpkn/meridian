@@ -39,6 +39,7 @@ import { createKnowledgeLoopTool } from "./tools/knowledge-loop.tool";
 import { createLookThroughExposureTool } from "./tools/lookthrough-exposure.tool";
 import { createMacroDriversTool } from "./tools/macro-drivers.tool";
 import { createMarketPriceTool } from "./tools/market-price.tool";
+import { createPortfolioRiskTool } from "./tools/portfolio-risk.tool";
 import { createPrimaryEvidenceTool } from "./tools/primary-evidence.tool";
 import { createQuantAttributionTool } from "./tools/quant-attribution.tool";
 import { createQuantWorkbenchTool } from "./tools/quant-workbench.tool";
@@ -175,6 +176,14 @@ export function getContainer(): AppContainer {
   );
   tools.registerFactory((investorId) =>
     createLookThroughExposureTool(investorId, investors, suitability)
+  );
+  tools.registerFactory((investorId) =>
+    createPortfolioRiskTool({
+      investorId,
+      investors,
+      suitability,
+      pricePort,
+    })
   );
 
   const runtime = selectRuntime();

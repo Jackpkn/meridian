@@ -10,10 +10,12 @@ import {
   sampleVariance,
 } from "simple-statistics";
 import { EconometricsService } from "./econometrics.service";
+import { PortfolioRiskService } from "./portfolio-risk.service";
 
 const SANDBOX_TIMEOUT_MS = 1500;
 const MAX_CODE_CHARS = 8000;
 const econometrics = new EconometricsService();
+const portfolioRisk = new PortfolioRiskService();
 
 function computeMaxDrawdownPct(closes: number[]): number {
   if (closes.length < 2) return 0;
@@ -310,6 +312,8 @@ export class QuantSandboxService {
         cvar: computeCVaR,
         rollingCorrelation: computeRollingCorrelation,
         olsRegression: computeOls,
+        shrinkageCovariance: (seriesRows: number[][], intensity?: number) =>
+          portfolioRisk.computeShrinkageCovariance(seriesRows, intensity),
         alignSeries: alignDatedSeries,
         madZScore: (s: number[], val?: number) => econometrics.madZScore(s, val),
         spearman: (a: number[], b: number[]) => econometrics.spearmanCorrelation(a, b),
