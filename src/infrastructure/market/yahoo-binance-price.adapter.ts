@@ -50,6 +50,7 @@ function summarizeBars(params: {
   provider: string;
   currency: string;
   lookbackDays: number;
+  priceBasis: "adjusted_total_return" | "spot_close";
   bars: PriceBar[];
 }): MarketMoveWindow {
   const { bars } = params;
@@ -101,6 +102,8 @@ function summarizeBars(params: {
     latestVolume: Math.round(latestVol),
     averageVolume: Math.round(avgVol),
     volumeZScore,
+    priceBasis: params.priceBasis,
+    fetchedAt: new Date().toISOString(),
     bars,
   };
 }
@@ -169,6 +172,7 @@ export class YahooBinancePriceAdapter implements MarketPricePort {
       provider: "Binance Public API",
       currency: "USD",
       lookbackDays: days,
+      priceBasis: "spot_close",
       bars,
     });
   }
@@ -204,6 +208,9 @@ export class YahooBinancePriceAdapter implements MarketPricePort {
               close?: Array<number | null>;
               volume?: Array<number | null>;
             }>;
+            adjclose?: Array<{
+              adjclose?: Array<number | null>;
+            }>;
           };
         }>;
       };
@@ -212,20 +219,27 @@ export class YahooBinancePriceAdapter implements MarketPricePort {
     const result = json.chart?.result?.[0];
     const timestamps = result?.timestamp ?? [];
     const quote = result?.indicators?.quote?.[0];
+    const adjCloses = result?.indicators?.adjclose?.[0]?.adjclose;
     if (!result || !quote || timestamps.length === 0) {
       throw new Error(`Empty Yahoo chart response for ${symbol}`);
     }
 
+    let usedAdjusted = false;
     const bars: PriceBar[] = [];
     for (let i = 0; i < timestamps.length; i++) {
-      const close = quote.close?.[i];
-      if (close === null || close === undefined || !Number.isFinite(close)) continue;
+      const rawClose = quote.close?.[i];
+      if (rawClose === null || rawClose === undefined || !Number.isFinite(rawClose)) continue;
+      const adj = adjCloses?.[i];
+      const hasAdj = typeof adj === "number" && Number.isFinite(adj) && adj > 0 && rawClose > 0;
+      const factor = hasAdj ? adj / rawClose : 1;
+      if (hasAdj) usedAdjusted = true;
+      const effectiveClose = hasAdj ? adj : rawClose;
       bars.push({
         date: new Date(timestamps[i] * 1000).toISOString().slice(0, 10),
-        open: Number(quote.open?.[i] ?? close),
-        high: Number(quote.high?.[i] ?? close),
-        low: Number(quote.low?.[i] ?? close),
-        close: Number(close),
+        open: Number(((quote.open?.[i] ?? rawClose) * factor).toFixed(4)),
+        high: Number(((quote.high?.[i] ?? rawClose) * factor).toFixed(4)),
+        low: Number(((quote.low?.[i] ?? rawClose) * factor).toFixed(4)),
+        close: Number(effectiveClose.toFixed(4)),
         volume: Math.max(0, Number(quote.volume?.[i] ?? 0)),
       });
     }
@@ -236,6 +250,7 @@ export class YahooBinancePriceAdapter implements MarketPricePort {
       provider: "Yahoo Finance Chart API",
       currency: result.meta?.currency ?? "USD",
       lookbackDays: days,
+      priceBasis: usedAdjusted ? "adjusted_total_return" : "spot_close",
       bars: bars.slice(-days),
     });
   }
@@ -273,6 +288,7 @@ export class YahooBinancePriceAdapter implements MarketPricePort {
       provider: "Stooq Daily CSV",
       currency: "USD",
       lookbackDays: days,
+      priceBasis: "adjusted_total_return",
       bars: bars.slice(-days),
     });
   }

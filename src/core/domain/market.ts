@@ -30,6 +30,10 @@ export const MarketMoveWindowSchema = z.object({
   latestVolume: z.number(),
   averageVolume: z.number(),
   volumeZScore: z.number(),
+  /** Explicitly discloses whether returns reflect split/dividend-adjusted closes or raw spot closes. */
+  priceBasis: z.enum(["adjusted_total_return", "spot_close"]).optional(),
+  /** ISO timestamp of when the price window was fetched from the upstream feed. */
+  fetchedAt: z.string().optional(),
   bars: z.array(PriceBarSchema),
 });
 
@@ -125,6 +129,15 @@ export const AuditedLineageSchema = z.object({
   publishedAt: z.string().nullable(),
   authority: SourceAuthoritySchema,
   temporalRelation: TemporalRelationSchema,
+  /** Explicit causal discipline: pre-move publication alone is only a candidate until quantitatively corroborated. */
+  causalityStatus: z
+    .enum([
+      "corroborated_driver",
+      "pre_move_candidate",
+      "concurrent_unverified",
+      "post_hoc_commentary",
+    ])
+    .optional(),
   syndicatedCopyCount: z.number().int().nonnegative(),
   syndicatedUrls: z.array(z.string()),
   reliabilityScore: z.number().min(0).max(100),

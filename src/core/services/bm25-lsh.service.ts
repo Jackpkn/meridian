@@ -27,6 +27,28 @@ const ENTITY_ALIASES: Array<{ id: string; pattern: RegExp }> = [
 
 const CASHTAG_REGEX = /\$([A-Z]{1,5})\b/g;
 
+const ENTITY_STOPWORDS = new Set([
+  "THE", "A", "AN", "IN", "ON", "AT", "TO", "FOR", "OF", "WITH", "BY", "FROM", "AS",
+  "NEW", "US", "UK", "EU", "GLOBAL", "MARKET", "MARKETS", "STOCK", "STOCKS", "SHARES",
+  "WALL", "STREET", "BREAKING", "UPDATE", "REPORT", "REPORTS", "EXCLUSIVE", "ANALYSIS",
+  "OPINION", "QUARTERLY", "ANNUAL", "EARNINGS", "REVENUE", "PROFIT", "GUIDANCE", "OUTLOOK",
+  "INVESTORS", "ANALYSTS", "TRADERS", "ECONOMY", "INFLATION", "RATES", "BOND", "BONDS",
+  "TREASURY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY",
+  "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER",
+  "OCTOBER", "NOVEMBER", "DECEMBER", "Q1", "Q2", "Q3", "Q4", "FY", "CEO", "CFO", "ETF",
+  "REUTERS", "BLOOMBERG", "WSJ", "FT", "CNBC", "BARRONS", "FORBES", "YAHOO", "FINANCE",
+  "HOW", "WHY", "WHAT", "WHEN", "WILL", "COULD", "SHOULD", "AFTER", "BEFORE", "AMID", "OVER",
+  "THIS", "THAT", "THESE", "THOSE", "HERE", "THERE", "TOP", "BEST", "WORST", "BIG", "MAJOR",
+]);
+
+const CORP_ENTITY_REGEX =
+  /\b([A-Z][a-zA-Z0-9&.-]{2,20})(?:\s+(?:Inc|Corp|Corporation|Ltd|Limited|PLC|Holdings|Technologies|Tech|Semiconductor|Systems|Motors|Automotive|Energy|Financial|Bancorp|Bank|Group|Labs|Platforms|Networks|Cloud|Pharma|Therapeutics|Bio|AI))\b/g;
+
+const HEADLINE_SUBJECT_REGEX =
+  /\b([A-Z][a-zA-Z0-9]{2,18})\s+(?:beats?|misses?|posts?|reports?|raises?|cuts?|launches?|announces?|guides?|sees?|warns?|falls?|surges?|jumps?|drops?|tumbles?|rallies?|slides?|acquires?|plans?|unveils?)\b/g;
+
+const PAREN_TICKER_REGEX = /\(([A-Z]{2,5})\)/g;
+
 // Deterministic universal hash coefficients for 64-hash MinHash (prime modulus 2^31 - 1)
 const PRIME = 2147483647;
 const HASH_A = Array.from({ length: 64 }, (_, i) => ((i * 2654435761 + 1013904223) >>> 0) % (PRIME - 1) + 1);
@@ -63,6 +85,24 @@ export class Bm25LshService {
     }
     for (const match of text.matchAll(CASHTAG_REGEX)) {
       if (match[1]) found.add(match[1].toUpperCase());
+    }
+    for (const match of text.matchAll(PAREN_TICKER_REGEX)) {
+      const sym = match[1]?.toUpperCase();
+      if (sym && !ENTITY_STOPWORDS.has(sym)) found.add(sym);
+    }
+    for (const match of text.matchAll(CORP_ENTITY_REGEX)) {
+      const name = match[1]?.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (name && name.length >= 3 && !ENTITY_STOPWORDS.has(name)) {
+        found.add(`ISSUER:${name}`);
+      }
+    }
+    for (const match of text.matchAll(HEADLINE_SUBJECT_REGEX)) {
+      const subj = match[1]?.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (subj && subj.length >= 3 && !ENTITY_STOPWORDS.has(subj)) {
+        // Avoid duplicating an already-resolved alias (e.g. NVIDIA -> NVDA)
+        const alreadyAliased = ENTITY_ALIASES.some((a) => a.pattern.test(subj));
+        if (!alreadyAliased) found.add(`ISSUER:${subj}`);
+      }
     }
     return Array.from(found).sort();
   }

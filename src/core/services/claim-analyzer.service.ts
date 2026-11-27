@@ -211,6 +211,116 @@ export class ClaimAnalyzerService {
   }
 
   /**
+   * Cross-checks quantitative numbers inside extracted secondary/news claims against
+   * live primary ground truth (SEC XBRL, FRED, Yahoo/Binance) so two outlets repeating
+   * an inaccurate figure are explicitly flagged rather than blindly trusted.
+   */
+  verifyClaimsAgainstPrimaryData(
+    claims: AtomicClaim[],
+    primaryFacts: Array<{
+      subject: string;
+      metricLabel: string;
+      value: number;
+      unit: "percent" | "bps" | "currency";
+      source: string;
+    }>
+  ): Array<{
+    claimId: string;
+    statement: string;
+    status: "confirmed_by_primary_data" | "contradicts_primary_data" | "unverified_claim";
+    matchedPrimarySource?: string;
+    note: string;
+  }> {
+    const parseClaimNumbers = (rawTokens: string[]) =>
+      rawTokens
+        .map((tok) => {
+          const clean = tok.trim();
+          if (clean.endsWith("%")) {
+            return { raw: clean, value: Number(clean.slice(0, -1)), unit: "percent" as const };
+          }
+          if (/bps|basis\s+points?/i.test(clean)) {
+            return {
+              raw: clean,
+              value: Number(clean.replace(/[^0-9.+-]/g, "")),
+              unit: "bps" as const,
+            };
+          }
+          if (clean.includes("$")) {
+            const mult = /trillion|t$/i.test(clean)
+              ? 1e12
+              : /billion|b$/i.test(clean)
+                ? 1e9
+                : /million|m$/i.test(clean)
+                  ? 1e6
+                  : /k$/i.test(clean)
+                    ? 1e3
+                    : 1;
+            const num = Number(clean.replace(/[^0-9.+-]/g, ""));
+            return { raw: clean, value: num * mult, unit: "currency" as const };
+          }
+          return null;
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null && Number.isFinite(x.value));
+
+    return claims.map((claim) => {
+      const nums = parseClaimNumbers(claim.extractedNumbers);
+      if (nums.length === 0) {
+        return {
+          claimId: claim.claimId,
+          statement: claim.statement,
+          status: "unverified_claim" as const,
+          note: "Qualitative claim with no numeric figure to verify against primary time series.",
+        };
+      }
+
+      const relevantFacts = primaryFacts.filter(
+        (f) => f.subject === claim.subject || claim.statement.toLowerCase().includes(f.metricLabel.toLowerCase())
+      );
+      if (relevantFacts.length === 0) {
+        return {
+          claimId: claim.claimId,
+          statement: claim.statement,
+          status: "unverified_claim" as const,
+          note: "No matching primary SEC/FRED/market measurement supplied for this subject.",
+        };
+      }
+
+      for (const num of nums) {
+        const sameUnitFacts = relevantFacts.filter((f) => f.unit === num.unit);
+        if (sameUnitFacts.length === 0) continue;
+        const confirmed = sameUnitFacts.find((f) => {
+          const tol = Math.max(0.25, Math.abs(f.value) * 0.05);
+          return Math.abs(Math.abs(num.value) - Math.abs(f.value)) <= tol;
+        });
+        if (confirmed) {
+          return {
+            claimId: claim.claimId,
+            statement: claim.statement,
+            status: "confirmed_by_primary_data" as const,
+            matchedPrimarySource: confirmed.source,
+            note: `Claim figure ${num.raw} aligns with primary ${confirmed.source} (${confirmed.metricLabel}: ${confirmed.value}).`,
+          };
+        }
+        const closest = sameUnitFacts[0];
+        return {
+          claimId: claim.claimId,
+          statement: claim.statement,
+          status: "contradicts_primary_data" as const,
+          matchedPrimarySource: closest.source,
+          note: `DISCREPANCY: Secondary claim states ${num.raw}, whereas primary ${closest.source} reports ${closest.metricLabel} = ${closest.value}. Trust primary data.`,
+        };
+      }
+
+      return {
+        claimId: claim.claimId,
+        statement: claim.statement,
+        status: "unverified_claim" as const,
+        note: "Units did not match available primary measurements.",
+      };
+    });
+  }
+
+  /**
    * Computes normalized 5-factor score R = wE*E + wT*T + wM*M + wS*S + wN*N.
    * Weights are dynamically configurable (and auto-normalized to sum to 1.0).
    */

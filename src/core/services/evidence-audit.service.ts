@@ -17,6 +17,7 @@ import {
 } from "./claim-analyzer.service";
 
 const PRIMARY_DOMAINS = [
+  // US & Global Central Banks / Regulators / Statistics
   "federalreserve.gov",
   "sec.gov",
   "fred.stlouisfed.org",
@@ -24,19 +25,46 @@ const PRIMARY_DOMAINS = [
   "bea.gov",
   "treasury.gov",
   "ecb.europa.eu",
-  "cmegroup.com",
-  "gold.org",
-  "cftc.gov",
+  "bankofengland.co.uk",
+  "boj.or.jp",
+  "rbi.org.in",
+  "sebi.gov.in",
+  "esma.europa.eu",
   "bis.org",
   "imf.org",
+  // Official Exchanges, Clearing & Commodity Authorities
+  "cmegroup.com",
+  "gold.org",
+  "lbma.org.uk",
+  "cftc.gov",
+  "opec.org",
+  "eia.gov",
+  "nseindia.com",
+  "bseindia.com",
 ];
 
 const REPUTABLE_SECONDARY_DOMAINS = [
+  // Global Institutional Financial Wires
   "reuters.com",
   "bloomberg.com",
   "ft.com",
   "wsj.com",
   "apnews.com",
+  "nikkei.com",
+  // Rating Agencies, Asset-Class & Specialist Reviewed Research / IR
+  "spglobal.com",
+  "moodys.com",
+  "fitchratings.com",
+  "morningstar.com",
+  "coinmetrics.io",
+  "glassnode.com",
+  "ethereum.org",
+  "bitcoin.org",
+  "semianalysis.com",
+  "nvidianews.nvidia.com",
+  "investor.tsmc.com",
+  "economictimes.indiatimes.com",
+  "livemint.com",
 ];
 
 const TRACKING_PARAMS = new Set([
@@ -106,17 +134,22 @@ export class EvidenceAuditService {
     }
   }
 
-  classifyAuthority(urlStr: string): SourceAuthority {
+  classifyAuthority(
+    urlStr: string,
+    customReviewedDomains?: { primary?: string[]; secondary?: string[] }
+  ): SourceAuthority {
     try {
       const host = new URL(urlStr).hostname.toLowerCase().replace(/^www\./, "");
-      if (PRIMARY_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) {
+      const primaryList = customReviewedDomains?.primary
+        ? [...PRIMARY_DOMAINS, ...customReviewedDomains.primary]
+        : PRIMARY_DOMAINS;
+      const secondaryList = customReviewedDomains?.secondary
+        ? [...REPUTABLE_SECONDARY_DOMAINS, ...customReviewedDomains.secondary]
+        : REPUTABLE_SECONDARY_DOMAINS;
+      if (primaryList.some((d) => host === d || host.endsWith(`.${d}`))) {
         return "primary_official";
       }
-      if (
-        REPUTABLE_SECONDARY_DOMAINS.some(
-          (d) => host === d || host.endsWith(`.${d}`)
-        )
-      ) {
+      if (secondaryList.some((d) => host === d || host.endsWith(`.${d}`))) {
         return "reputable_secondary";
       }
       return "unverified_noise";
@@ -148,11 +181,16 @@ export class EvidenceAuditService {
     moveEndIso?: string;
     dropUnverifiedNoise?: boolean;
     relevanceWeights?: Partial<RelevanceWeights>;
+    customReviewedDomains?: { primary?: string[]; secondary?: string[] };
+    corroboratedEntities?: string[];
   }): PrimaryEvidenceReport & {
     claims: AtomicClaim[];
     conflicts: EvidenceConflict[];
   } {
     const dropNoise = params.dropUnverifiedNoise ?? false;
+    const corroboratedSet = new Set(
+      (params.corroboratedEntities ?? []).map((e) => e.toUpperCase())
+    );
     const seenHashes = new Map<string, string>();
     const seenCanonicalUrls = new Map<string, string>();
     const clusters: Array<
@@ -172,12 +210,14 @@ export class EvidenceAuditService {
       a === "primary_official" ? 0 : a === "reputable_secondary" ? 1 : 2;
 
     const sorted = [...params.items].sort(
-      (a, b) => rank(this.classifyAuthority(a.url)) - rank(this.classifyAuthority(b.url))
+      (a, b) =>
+        rank(this.classifyAuthority(a.url, params.customReviewedDomains)) -
+        rank(this.classifyAuthority(b.url, params.customReviewedDomains))
     );
 
     for (const item of sorted) {
       const canonicalUrl = this.canonicalizeUrl(item.url || "");
-      const authority = this.classifyAuthority(canonicalUrl);
+      const authority = this.classifyAuthority(canonicalUrl, params.customReviewedDomains);
       const title = (item.title || "").trim() || "(Untitled)";
       const text = (item.text || "").trim();
 
@@ -272,6 +312,25 @@ export class EvidenceAuditService {
       const lineageId = `lin_${clusters.length + 1}`;
       seenHashes.set(hash, lineageId);
       seenCanonicalUrls.set(canonicalUrl, lineageId);
+      const temporalRelation = this.classifyTemporalRelation(
+        item.publishedAt,
+        params.moveStartIso,
+        params.moveEndIso
+      );
+      const isQuantCorroborated =
+        corroboratedSet.size > 0 &&
+        entityIds.some((e) => corroboratedSet.has(e.replace(/^ISSUER:/, "")));
+      const causalityStatus: AuditedLineage["causalityStatus"] =
+        temporalRelation === "post_hoc_commentary"
+          ? "post_hoc_commentary"
+          : temporalRelation === "pre_move_catalyst"
+            ? isQuantCorroborated
+              ? "corroborated_driver"
+              : "pre_move_candidate"
+            : isQuantCorroborated
+              ? "corroborated_driver"
+              : "concurrent_unverified";
+
       const baseLineage: AuditedLineage = {
         lineageId,
         canonicalUrl,
@@ -279,11 +338,8 @@ export class EvidenceAuditService {
         excerpt: text.slice(0, 260),
         publishedAt: item.publishedAt ?? null,
         authority,
-        temporalRelation: this.classifyTemporalRelation(
-          item.publishedAt,
-          params.moveStartIso,
-          params.moveEndIso
-        ),
+        temporalRelation,
+        causalityStatus,
         syndicatedCopyCount: 0,
         syndicatedUrls: [],
         reliabilityScore: 0,
@@ -342,6 +398,7 @@ export class EvidenceAuditService {
           publishedAt: c.publishedAt,
           authority: c.authority,
           temporalRelation: c.temporalRelation,
+          causalityStatus: c.causalityStatus,
           syndicatedCopyCount: c.syndicatedCopyCount,
           syndicatedUrls: c.syndicatedUrls,
           reliabilityScore: c.reliabilityScore,
