@@ -315,12 +315,12 @@ export class WealthOrchestratorService {
       const rawToolOutputs: Array<{ toolName: string; output: unknown }> =
         resumeApproval
           ? [
-              ...(resumeApproval.checkpoint.priorToolOutputs ?? []),
-              {
-                toolName: resumeApproval.checkpoint.pendingCall.name,
-                output: resumeApproval.responsePayload,
-              },
-            ]
+            ...(resumeApproval.checkpoint.priorToolOutputs ?? []),
+            {
+              toolName: resumeApproval.checkpoint.pendingCall.name,
+              output: resumeApproval.responsePayload,
+            },
+          ]
           : [];
 
       for await (const evt of this.deps.runtime.streamTurn({
@@ -355,7 +355,7 @@ export class WealthOrchestratorService {
             sizingOrScope: String(args.sizing_or_scope || "Unspecified scope"),
             implications: String(
               args.implications ||
-                "Requires explicit advisor/investor approval before execution."
+              "Requires explicit advisor/investor approval before execution."
             ),
             executionSpec: extractExecutionSpecFromArgs(args),
             resumeCheckpoint: fullCheckpoint,
