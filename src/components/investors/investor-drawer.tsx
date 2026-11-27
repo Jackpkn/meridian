@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Pencil, Radio, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Check, Link2, Pencil, Radio, RefreshCw, X } from "lucide-react";
 import type { InvestorContext } from "@/core/domain/investor";
 import type { AdvisorRole } from "@/core/domain/conversation";
 import type { GuardrailMetric } from "@/core/domain/visuals";
@@ -17,6 +17,7 @@ import { cn, formatCurrency } from "@/lib/cn";
 import { useWorkspace } from "@/components/layout/app-shell";
 import { Markdown } from "@/components/ui/markdown";
 import { GuardrailBars } from "@/components/workspace/visuals/guardrails-card";
+import { BrokerSyncModal } from "./broker-sync-modal";
 import { InvestorOnboardingModal } from "./investor-onboarding-modal";
 
 const visualBrief = new VisualBriefService();
@@ -71,6 +72,7 @@ export function InvestorDrawer({
       : context.livingMemoryMarkdown;
   const [saving, setSaving] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
   const [livePricingEnabled, setLivePricingEnabled] = useState(false);
 
   const valuationQuery = useQuery({
@@ -136,15 +138,26 @@ export function InvestorDrawer({
         </div>
         <div className="flex items-center gap-1">
           {role !== "VIEWER" && (
-            <button
-              type="button"
-              onClick={() => setShowEditModal(true)}
-              title="Edit holdings, cash flow, tax lots, and guardrails"
-              className="inline-flex items-center gap-1 rounded-lg border border-rule bg-linen/50 px-2 py-1 text-[11px] font-medium text-ink hover:border-accent/40 hover:bg-accent-soft/40 transition-colors"
-            >
-              <Pencil className="h-3 w-3 text-accent" />
-              <span>Edit</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowSyncModal(true)}
+                title="Sync read-only holdings from Fidelity/Schwab/IBKR CSV or Alpaca API"
+                className="inline-flex items-center gap-1 rounded-lg border border-rule bg-linen/50 px-2 py-1 text-[11px] font-medium text-ink hover:border-accent/40 hover:bg-accent-soft/40 transition-colors"
+              >
+                <Link2 className="h-3 w-3 text-accent" />
+                <span>Sync</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowEditModal(true)}
+                title="Edit holdings, cash flow, tax lots, and guardrails"
+                className="inline-flex items-center gap-1 rounded-lg border border-rule bg-linen/50 px-2 py-1 text-[11px] font-medium text-ink hover:border-accent/40 hover:bg-accent-soft/40 transition-colors"
+              >
+                <Pencil className="h-3 w-3 text-accent" />
+                <span>Edit</span>
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -404,6 +417,23 @@ export function InvestorDrawer({
             void queryClient.invalidateQueries({ queryKey: ["opportunity-monitor"] });
             refresh();
             router.push("/investors");
+          }}
+        />
+      )}
+      {showSyncModal && (
+        <BrokerSyncModal
+          investorId={context.profile.investorId}
+          investorName={context.profile.displayName}
+          role={role}
+          onClose={() => setShowSyncModal(false)}
+          onSynced={() => {
+            setShowSyncModal(false);
+            void queryClient.invalidateQueries({ queryKey: ["opportunity-monitor"] });
+            void queryClient.invalidateQueries({
+              queryKey: ["investor-valuation", context.profile.investorId],
+            });
+            refresh();
+            onSaved();
           }}
         />
       )}
