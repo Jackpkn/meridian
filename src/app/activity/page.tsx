@@ -41,6 +41,35 @@ export default function ActivityPage() {
   const events = auditQuery.data?.events ?? [];
   const snapshots = snapQuery.data?.snapshots ?? [];
 
+  const avgGroundingPct =
+    snapshots.length > 0
+      ? Number(
+          (
+            snapshots.reduce((sum, s) => sum + s.groundingRatePct, 0) /
+            snapshots.length
+          ).toFixed(1)
+        )
+      : null;
+  const criticCautionCount = snapshots.filter(
+    (s) => s.criticVerdict === "caution" || s.criticVerdict === "overstated"
+  ).length;
+  const piiSafetyAlerts =
+    snapshots.reduce(
+      (sum, s) =>
+        sum +
+        s.dataQualityWarnings.filter((w) =>
+          /^(PII_REDACTED|COMPLIANCE_WARNING|CROSS_TENANT_GUARD)/i.test(w)
+        ).length,
+      0
+    ) +
+    events.reduce(
+      (sum, e) =>
+        sum +
+        Number(e.metadata?.piiRedactedCount ?? 0) +
+        Number(e.metadata?.injectionPatternsNeutralized ?? 0),
+      0
+    );
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl px-5 py-7 space-y-5">
@@ -79,6 +108,42 @@ export default function ActivityPage() {
             >
               Audit Events ({events.length})
             </button>
+          </div>
+        </div>
+
+        {/* Live Safety, Grounding & Governance Scorecard */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-rule bg-paper px-3.5 py-2.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-ink">
+              Mean Grounding
+            </div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
+              {avgGroundingPct !== null ? `${avgGroundingPct}%` : "—"}
+            </div>
+          </div>
+          <div className="rounded-xl border border-rule bg-paper px-3.5 py-2.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-ink">
+              Frozen Runs
+            </div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
+              {snapshots.length}
+            </div>
+          </div>
+          <div className="rounded-xl border border-rule bg-paper px-3.5 py-2.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-ink">
+              Critic Flags
+            </div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
+              {criticCautionCount}
+            </div>
+          </div>
+          <div className="rounded-xl border border-rule bg-paper px-3.5 py-2.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-ink">
+              PII / Guardrail Intercepts
+            </div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
+              {piiSafetyAlerts}
+            </div>
           </div>
         </div>
 
