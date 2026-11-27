@@ -31,6 +31,7 @@ interface ChatTimelineProps {
     decision: "approved" | "rejected",
     note?: string
   ) => Promise<void>;
+  onRollbackApproval?: (approvalId: string) => Promise<void>;
 }
 
 type TimelineSegment =
@@ -94,6 +95,7 @@ export function ChatTimeline({
   streamingText,
   streamingItems,
   onDecideApproval,
+  onRollbackApproval,
 }: ChatTimelineProps) {
   const toolById = new Map(toolExecutions.map((t) => [t.id, t]));
   const approvalById = new Map(approvals.map((a) => [a.id, a]));
@@ -127,6 +129,7 @@ export function ChatTimeline({
                 approval={apr}
                 role={role}
                 onDecide={onDecideApproval}
+                onRollback={onRollbackApproval}
               />
             );
           }

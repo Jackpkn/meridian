@@ -5,8 +5,64 @@ interface CachedEtfEntry {
   constituents: EtfConstituentWeight[];
 }
 
+interface YahooSession {
+  cookie: string;
+  crumb: string;
+  fetchedAt: number;
+}
+
 const CACHE_TTL_MS = 6 * 3600 * 1000;
+const SESSION_TTL_MS = 25 * 60 * 1000;
 const etfHoldingsCache = new Map<string, CachedEtfEntry>();
+let cachedYahooSession: YahooSession | null = null;
+
+async function getYahooSession(): Promise<YahooSession | null> {
+  if (cachedYahooSession && Date.now() - cachedYahooSession.fetchedAt < SESSION_TTL_MS) {
+    return cachedYahooSession;
+  }
+
+  try {
+    // Step 1: Obtain Yahoo consent/session cookie
+    const cookieRes = await fetch("https://fc.yahoo.com", {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        Accept: "text/html,application/xhtml+xml",
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(4000),
+    });
+
+    const rawCookies =
+      typeof cookieRes.headers.getSetCookie === "function"
+        ? cookieRes.headers.getSetCookie()
+        : cookieRes.headers.get("set-cookie")
+          ? [cookieRes.headers.get("set-cookie")!]
+          : [];
+    const cookieHeader = rawCookies
+      .map((c) => c.split(";")[0]?.trim())
+      .filter(Boolean)
+      .join("; ");
+    if (!cookieHeader) return null;
+
+    // Step 2: Obtain matching Yahoo Finance crumb token
+    const crumbRes = await fetch("https://query1.finance.yahoo.com/v1/test/getcrumb", {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        Cookie: cookieHeader,
+        Accept: "text/plain",
+      },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!crumbRes.ok) return null;
+    const crumb = (await crumbRes.text()).trim();
+    if (!crumb || crumb.startsWith("{") || crumb.includes("<")) return null;
+
+    cachedYahooSession = { cookie: cookieHeader, crumb, fetchedAt: Date.now() };
+    return cachedYahooSession;
+  } catch {
+    return null;
+  }
+}
 
 function inferConstituentSector(symbol: string, etfSymbol: string): string {
   const s = symbol.toUpperCase();
@@ -47,20 +103,28 @@ export class LiveEtfHoldingsAdapter {
       return cached.constituents;
     }
 
+    const session = await getYahooSession();
+    const crumbParam = session ? `&crumb=${encodeURIComponent(session.crumb)}` : "";
     const endpoints = [
-      `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=topHoldings`,
-      `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=topHoldings`,
+      `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=topHoldings${crumbParam}`,
+      `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=topHoldings${crumbParam}`,
     ];
 
     for (const url of endpoints) {
       try {
         const res = await fetch(url, {
           headers: {
-            "User-Agent": "Mozilla/5.0 (compatible; MeridianWealth/1.0)",
+            "User-Agent":
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
             Accept: "application/json",
+            ...(session ? { Cookie: session.cookie } : {}),
           },
           signal: AbortSignal.timeout(4500),
         });
+        if (res.status === 401 || res.status === 403) {
+          cachedYahooSession = null;
+          continue;
+        }
         if (!res.ok) continue;
 
         const data = (await res.json()) as {

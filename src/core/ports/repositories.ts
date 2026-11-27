@@ -18,6 +18,7 @@ export interface InvestorRepositoryPort {
   loadContext(idOrSlug: string, threadId?: string): InvestorContext | null;
   saveProfile?(profile: InvestorProfile): InvestorProfile;
   createInvestor?(input: CreateInvestorInput): InvestorProfile;
+  deleteInvestor?(idOrSlug: string): boolean;
 }
 
 export interface MemoryWriteInput {

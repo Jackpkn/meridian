@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { HitlResumeCheckpoint } from "../ports/agent";
+import type { InvestorProfile } from "./investor";
 import type { VerificationReceipt } from "./verification";
 import type { AssistantVisualBrief } from "./visuals";
 
@@ -107,6 +108,12 @@ export interface ApprovalRequest {
   executionSpec?: PaperExecutionSpec;
   /** Human-readable summary of the executed paper-ledger update (after approval). */
   executionSummary?: string;
+  /** Full profile snapshot captured right before paper execution so advisors can 1-click rollback. */
+  beforeProfileSnapshot?: InvestorProfile;
+  /** ISO timestamp if the executed paper trade was later rolled back. */
+  rolledBackAt?: string;
+  /** Role that initiated the paper-trade rollback. */
+  rolledBackByRole?: AdvisorRole;
   /** Official Gemini HITL checkpoint persisted while paused on an intercepted functionCall. */
   resumeCheckpoint?: HitlResumeCheckpoint;
 }

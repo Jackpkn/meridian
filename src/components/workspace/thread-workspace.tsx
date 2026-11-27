@@ -235,6 +235,22 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
     refresh();
   };
 
+  const handleRollbackApproval = async (approvalId: string) => {
+    const res = await fetch(`/api/approvals/${approvalId}/rollback`, {
+      method: "POST",
+      headers: { "x-advisor-role": role },
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      setErrorMsg(data.message || "Failed to rollback paper trade.");
+      return;
+    }
+    void query.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["opportunity-monitor"] });
+    void queryClient.invalidateQueries({ queryKey: ["investor-valuation"] });
+    refresh();
+  };
+
   const handleUploadFile = async (file: File) => {
     if (!detail) return;
     const fd = new FormData();
@@ -334,6 +350,7 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
               streamingText={streamingText}
               streamingItems={streamingItems}
               onDecideApproval={handleDecideApproval}
+              onRollbackApproval={handleRollbackApproval}
             />
             <div ref={bottomRef} />
           </div>

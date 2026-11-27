@@ -245,6 +245,13 @@ export class WealthOrchestratorService {
     return { approval, resumedRunId };
   }
 
+  rollbackApproval(params: {
+    approvalId: string;
+    role: AdvisorRole;
+  }): ApprovalRequest {
+    return this.approvalGate.rollbackPaperExecution(params);
+  }
+
   private async executeRun(params: {
     runId: string;
     lockToken: string;

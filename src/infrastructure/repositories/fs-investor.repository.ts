@@ -242,6 +242,19 @@ export class FsInvestorRepository implements InvestorRepositoryPort {
     return saved;
   }
 
+  deleteInvestor(idOrSlug: string): boolean {
+    const profile = this.findByIdOrSlug(idOrSlug);
+    if (!profile) return false;
+    const rootResolved = path.resolve(this.investorsRoot);
+    const targetDir = path.resolve(this.investorsRoot, profile.slug);
+    if (!targetDir.startsWith(`${rootResolved}${path.sep}`)) {
+      return false;
+    }
+    if (!fs.existsSync(targetDir)) return false;
+    fs.rmSync(targetDir, { recursive: true, force: true });
+    return true;
+  }
+
   private listFiles(slug: string): InvestorWorkspaceFile[] {
     const files: InvestorWorkspaceFile[] = [];
     const scan = (root: string, prefix: string, defaultKind: InvestorWorkspaceFile["kind"]) => {

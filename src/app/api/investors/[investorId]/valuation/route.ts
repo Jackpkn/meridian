@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { MarketMoveWindow } from "@/core/domain/market";
 import { LookThroughExposureService } from "@/core/services/lookthrough-exposure.service";
 import { MarkToMarketService } from "@/core/services/mark-to-market.service";
+import { VisualBriefService } from "@/core/services/visual-brief.service";
 import { getContainer } from "@/infrastructure/container";
 import { LiveEtfHoldingsAdapter } from "@/infrastructure/market/live-etf-holdings.adapter";
 import { YahooBinancePriceAdapter } from "@/infrastructure/market/yahoo-binance-price.adapter";
@@ -10,6 +11,7 @@ const priceAdapter = new YahooBinancePriceAdapter();
 const etfAdapter = new LiveEtfHoldingsAdapter();
 const mtmService = new MarkToMarketService();
 const lookThroughService = new LookThroughExposureService();
+const visualBriefService = new VisualBriefService();
 
 export async function GET(
   _req: NextRequest,
@@ -66,6 +68,19 @@ export async function GET(
     cashFlow,
     Object.keys(etfRes.map).length > 0 ? etfRes.map : undefined
   );
+  const liveGuardrailMetrics = visualBriefService.buildGuardrailMetrics({
+    profile: valuation.liveProfile,
+    cashFlow,
+    globalRules: "",
+    investorProfileMarkdown: "",
+    skillsMarkdown: "",
+    preferencesMarkdown: "",
+    goalsMarkdown: "",
+    livingMemoryMarkdown: "",
+    periodLogMarkdown: "",
+    sessionNotesMarkdown: "",
+    files: [],
+  });
 
   return NextResponse.json({
     durationMs: Math.max(1, Date.now() - start),
@@ -74,6 +89,7 @@ export async function GET(
       liveProfile: undefined,
     },
     lookThrough,
+    liveGuardrailMetrics,
     liveEtfConstituentsResolved: etfRes.liveResolvedSymbols,
     warnings,
   });

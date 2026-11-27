@@ -270,6 +270,7 @@ export class ApprovalGateService {
     const profile = this.deps.investors.findByIdOrSlug(approval.investorId);
     let manifestPath: string | undefined;
     let executionSummary: string | undefined;
+    let beforeProfileSnapshot: InvestorProfile | undefined;
     let paperExecutionPayload: Record<string, unknown> | null = null;
 
     if (profile && params.decision === "approved") {
@@ -284,12 +285,14 @@ export class ApprovalGateService {
       };
 
       if (approval.executionSpec && approval.executionSpec.kind !== "advisory_only") {
+        const preSnapshot = structuredClone(profile);
         const execResult = this.paperExecution.applyExecution(
           profile,
           approval.executionSpec
         );
         executionSummary = execResult.summary;
         if (execResult.executed && this.deps.investors.saveProfile) {
+          beforeProfileSnapshot = preSnapshot;
           this.deps.investors.saveProfile(execResult.updatedProfile);
         }
         beforeAudit = {
@@ -336,6 +339,7 @@ export class ApprovalGateService {
       decidedByRole: params.role,
       decisionNote: params.note,
       ...(executionSummary ? { executionSummary } : {}),
+      ...(beforeProfileSnapshot ? { beforeProfileSnapshot } : {}),
     };
     this.deps.conversations.upsertApproval(updated);
 
@@ -422,5 +426,80 @@ export class ApprovalGateService {
     });
 
     return { approval: updated, responsePayload };
+  }
+
+  rollbackPaperExecution(params: {
+    approvalId: string;
+    role: AdvisorRole;
+  }): ApprovalRequest {
+    if (params.role === "VIEWER") {
+      throw new Error("FORBIDDEN_READ_ONLY: Viewer role cannot rollback paper executions.");
+    }
+    const approval = this.deps.conversations.getApproval(params.approvalId);
+    if (!approval) {
+      throw new Error(`APPROVAL_NOT_FOUND: ${params.approvalId}`);
+    }
+    if (approval.state !== "approved" || !approval.beforeProfileSnapshot) {
+      throw new Error("ROLLBACK_UNAVAILABLE: No executed paper-ledger snapshot found for this approval.");
+    }
+    if (approval.rolledBackAt) {
+      return approval;
+    }
+
+    const current = this.deps.investors.findByIdOrSlug(approval.investorId);
+    const restored = this.deps.investors.saveProfile
+      ? this.deps.investors.saveProfile(approval.beforeProfileSnapshot)
+      : approval.beforeProfileSnapshot;
+
+    const rolledBackAt = new Date().toISOString();
+    const manifestPath = this.deps.memory.writeAuditManifest({
+      investorSlug: restored.slug,
+      action: `rollback_${approval.actionTitle}`,
+      before: {
+        approvalId: approval.id,
+        totalValue: current?.portfolio.totalValue ?? null,
+        liquidCash: current?.portfolio.liquidCash ?? null,
+        nextReviewTrigger: current?.nextReviewTrigger ?? null,
+      },
+      after: {
+        rolledBackAt,
+        rolledBackByRole: params.role,
+        totalValue: restored.portfolio.totalValue,
+        liquidCash: restored.portfolio.liquidCash,
+        nextReviewTrigger: restored.nextReviewTrigger,
+      },
+    });
+
+    this.deps.memory.appendMemory({
+      investorSlug: restored.slug,
+      section: "research_note",
+      noteText: `Rolled back paper execution: ${approval.actionTitle} (restored liquid cash to $${restored.portfolio.liquidCash.toLocaleString("en-US")}).`,
+      actorLabel: params.role,
+    });
+
+    const updated: ApprovalRequest = {
+      ...approval,
+      rolledBackAt,
+      rolledBackByRole: params.role,
+    };
+    this.deps.conversations.upsertApproval(updated);
+
+    this.deps.conversations.appendAudit({
+      id: `aud_${Date.now()}_rb`,
+      actorRole: params.role,
+      investorId: restored.investorId,
+      investorName: restored.displayName,
+      threadId: approval.threadId,
+      action: "approval.rollback",
+      category: "approval",
+      metadata: {
+        approvalId: approval.id,
+        manifestPath,
+        restoredLiquidCash: restored.portfolio.liquidCash,
+      },
+      createdAt: rolledBackAt,
+    });
+
+    return updated;
   }
 }

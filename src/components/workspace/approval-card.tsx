@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  RotateCcw,
   XCircle,
 } from "lucide-react";
 import type { AdvisorRole, ApprovalRequest } from "@/core/domain/conversation";
@@ -19,15 +20,35 @@ interface ApprovalCardProps {
     decision: "approved" | "rejected",
     note?: string
   ) => Promise<void>;
+  onRollback?: (approvalId: string) => Promise<void>;
 }
 
 /**
  * Compact inline audit marker inside the chat transcript:
  * - While pending, points cleanly to the docked ApprovalDock pinned above the composer.
- * - Once approved/rejected, displays a scannable 1-line decision receipt with expandable detail.
+ * - Once approved/rejected, displays a scannable 1-line decision receipt with expandable detail
+ *   and 1-click rollback for paper-ledger mutations.
  */
-export function ApprovalCard({ approval }: ApprovalCardProps) {
+export function ApprovalCard({ approval, role, onRollback }: ApprovalCardProps) {
   const [open, setOpen] = useState(false);
+  const [rollingBack, setRollingBack] = useState(false);
+
+  const canRollback =
+    approval.state === "approved" &&
+    Boolean(approval.beforeProfileSnapshot) &&
+    !approval.rolledBackAt &&
+    role !== "VIEWER" &&
+    Boolean(onRollback);
+
+  const handleRollback = async () => {
+    if (!onRollback) return;
+    setRollingBack(true);
+    try {
+      await onRollback(approval.id);
+    } finally {
+      setRollingBack(false);
+    }
+  };
 
   const meta =
     approval.state === "approved"
@@ -87,9 +108,27 @@ export function ApprovalCard({ approval }: ApprovalCardProps) {
             {approval.sizingOrScope}
           </div>
           {approval.executionSummary && (
-            <div className="rounded-md border border-emerald-500/25 bg-emerald-500/8 px-2 py-1 text-emerald-800 dark:text-emerald-300">
-              <span className="font-medium">Paper Ledger: </span>
-              {approval.executionSummary}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/8 px-2 py-1 text-emerald-800 dark:text-emerald-300">
+              <span>
+                <span className="font-medium">Paper Ledger: </span>
+                {approval.executionSummary}
+              </span>
+              {canRollback && (
+                <button
+                  type="button"
+                  disabled={rollingBack}
+                  onClick={() => void handleRollback()}
+                  className="inline-flex items-center gap-1 rounded border border-rule bg-paper px-2 py-0.5 font-mono text-[10px] font-medium text-ink hover:border-amber-500/50 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  <span>{rollingBack ? "Undoing…" : "Undo Paper Trade"}</span>
+                </button>
+              )}
+              {approval.rolledBackAt && (
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                  Rolled back
+                </span>
+              )}
             </div>
           )}
           <p className="leading-relaxed">{approval.implications}</p>

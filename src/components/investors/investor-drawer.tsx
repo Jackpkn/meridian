@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Pencil, Radio, RefreshCw, X } from "lucide-react";
 import type { InvestorContext } from "@/core/domain/investor";
 import type { AdvisorRole } from "@/core/domain/conversation";
+import type { GuardrailMetric } from "@/core/domain/visuals";
 import {
   LookThroughExposureService,
   type LookThroughReport,
@@ -12,6 +14,7 @@ import {
 import type { LiveHoldingValuation } from "@/core/services/mark-to-market.service";
 import { VisualBriefService } from "@/core/services/visual-brief.service";
 import { cn, formatCurrency } from "@/lib/cn";
+import { useWorkspace } from "@/components/layout/app-shell";
 import { Markdown } from "@/components/ui/markdown";
 import { GuardrailBars } from "@/components/workspace/visuals/guardrails-card";
 import { InvestorOnboardingModal } from "./investor-onboarding-modal";
@@ -35,6 +38,7 @@ interface ValuationApiResponse {
     holdings: LiveHoldingValuation[];
   };
   lookThrough: LookThroughReport;
+  liveGuardrailMetrics?: GuardrailMetric[];
   liveEtfConstituentsResolved: string[];
   warnings: string[];
 }
@@ -52,9 +56,19 @@ export function InvestorDrawer({
   onSaved,
   onClose,
 }: InvestorDrawerProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
+  const { refresh } = useWorkspace();
   const [tab, setTab] = useState<DrawerTab>("profile");
-  const [memoryDraft, setMemoryDraft] = useState(context.livingMemoryMarkdown);
+  const memoryKey = `${context.profile.investorId}:${context.livingMemoryMarkdown}`;
+  const [memoryOverride, setMemoryOverride] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
+  const memoryDraft =
+    memoryOverride?.key === memoryKey
+      ? memoryOverride.value
+      : context.livingMemoryMarkdown;
   const [saving, setSaving] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [livePricingEnabled, setLivePricingEnabled] = useState(false);
@@ -88,7 +102,10 @@ export function InvestorDrawer({
         },
         body: JSON.stringify({ livingMemoryMarkdown: memoryDraft }),
       });
-      if (res.ok) onSaved();
+      if (res.ok) {
+        setMemoryOverride(null);
+        onSaved();
+      }
     } finally {
       setSaving(false);
     }
@@ -230,10 +247,13 @@ export function InvestorDrawer({
 
             <div>
               <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                Mandate Guardrails
+                Mandate Guardrails {liveData ? "· Live" : ""}
               </h3>
               <GuardrailBars
-                metrics={visualBrief.buildGuardrailMetrics(context)}
+                metrics={
+                  liveData?.liveGuardrailMetrics ??
+                  visualBrief.buildGuardrailMetrics(context)
+                }
                 compact
               />
             </div>
@@ -343,7 +363,9 @@ export function InvestorDrawer({
               rows={14}
               disabled={role === "VIEWER"}
               value={memoryDraft}
-              onChange={(e) => setMemoryDraft(e.target.value)}
+              onChange={(e) =>
+                setMemoryOverride({ key: memoryKey, value: e.target.value })
+              }
               placeholder="Living investor notes, confirmed preferences, and dated research observations..."
               className="w-full rounded-xl border border-rule bg-linen/35 p-3 font-mono text-xs text-ink focus:outline-none"
             />
@@ -374,7 +396,14 @@ export function InvestorDrawer({
             void queryClient.invalidateQueries({
               queryKey: ["investor-valuation", context.profile.investorId],
             });
+            refresh();
             onSaved();
+          }}
+          onDeleted={() => {
+            setShowEditModal(false);
+            void queryClient.invalidateQueries({ queryKey: ["opportunity-monitor"] });
+            refresh();
+            router.push("/investors");
           }}
         />
       )}

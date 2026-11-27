@@ -23,6 +23,7 @@ interface InvestorOnboardingModalProps {
   existingProfile?: InvestorProfile;
   onClose: () => void;
   onSaved: (investorId: string, primaryThreadId?: string) => void;
+  onDeleted?: (investorId: string) => void;
 }
 
 const ASSET_CLASSES = [
@@ -93,6 +94,7 @@ export function InvestorOnboardingModal({
   existingProfile,
   onClose,
   onSaved,
+  onDeleted,
 }: InvestorOnboardingModalProps) {
   const p = existingProfile;
 
@@ -205,7 +207,29 @@ export function InvestorOnboardingModal({
   const [showCsv, setShowCsv] = useState(false);
   const [csvText, setCsvText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleDeleteInvestor = async () => {
+    if (!p || role === "VIEWER") return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/investors/${p.investorId}`, {
+        method: "DELETE",
+        headers: { "x-advisor-role": role },
+      });
+      if (!res.ok) {
+        const d = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(d.message || "Failed to delete investor profile.");
+        return;
+      }
+      onDeleted?.(p.investorId);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const num = (v: string) => {
     const n = Number(v);
@@ -753,25 +777,62 @@ export function InvestorOnboardingModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-rule px-3.5 py-1.5 font-medium text-muted-ink hover:text-ink"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || role === "VIEWER"}
-              className="rounded-xl bg-accent px-4 py-1.5 font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
-            >
-              {saving
-                ? "Saving…"
-                : mode === "create"
-                  ? "Create Investor Workspace"
-                  : "Save Portfolio Changes"}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-3">
+            <div>
+              {mode === "edit" && p && role !== "VIEWER" && (
+                confirmDelete ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                      Delete {p.displayName}?
+                    </span>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => void handleDeleteInvestor()}
+                      className="rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      {deleting ? "Deleting…" : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded-lg border border-rule px-2 py-1 text-[11px] text-muted-ink hover:text-ink"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/8 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/15"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Delete Profile</span>
+                  </button>
+                )
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-rule px-3.5 py-1.5 font-medium text-muted-ink hover:text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || role === "VIEWER"}
+                className="rounded-xl bg-accent px-4 py-1.5 font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
+              >
+                {saving
+                  ? "Saving…"
+                  : mode === "create"
+                    ? "Create Investor Workspace"
+                    : "Save Portfolio Changes"}
+              </button>
+            </div>
           </div>
         </form>
       </div>
