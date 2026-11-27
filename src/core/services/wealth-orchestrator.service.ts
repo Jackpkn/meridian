@@ -25,6 +25,7 @@ import {
 } from "./approval-gate.service";
 import { HistoryCompactorService } from "./history-compactor.service";
 import { OutputVerificationService } from "./output-verification.service";
+import { PiiSafetyGuardService } from "./pii-safety-guard.service";
 import { PromptCompilerService } from "./prompt-compiler.service";
 import { VisualBriefService } from "./visual-brief.service";
 
@@ -466,31 +467,78 @@ export class WealthOrchestratorService {
 
       if (pausedForApproval) return;
 
+      // Deterministic OWASP LLM02 / ASI03 / Financial Compliance boundary outside the LLM
+      const safetyGuard = new PiiSafetyGuardService();
+      const piiRedaction = safetyGuard.scanAndRedactPii(finalText, {
+        redactEmails: true,
+        redactPhones: true,
+        redactInternalIds: true,
+      });
+      const safeFinalText = piiRedaction.redactedText;
+      const complianceHits = safetyGuard.checkFinancialCompliance(safeFinalText);
+      const crossTenantCheck = safetyGuard.checkCrossTenantLeak(
+        safeFinalText,
+        investorId,
+        this.deps.investors.listProfiles()
+      );
+
       const verifier = this.deps.outputVerifier ?? new OutputVerificationService();
       const baseVerification = verifier.verify({
-        responseText: finalText,
+        responseText: safeFinalText,
         userPrompt: prompt,
         investorContext: context,
         toolOutputs: rawToolOutputs,
       });
 
+      const safetyWarnings: string[] = [];
+      if (piiRedaction.hasPii) {
+        safetyWarnings.push(
+          `PII_REDACTED: Deterministically masked ${piiRedaction.findings.length} sensitive item(s) (${Array.from(new Set(piiRedaction.findings.map((f) => f.category))).join(", ")}).`
+        );
+      }
+      for (const hit of complianceHits) {
+        safetyWarnings.push(
+          `COMPLIANCE_WARNING (${hit.rule}): Prohibited claim detected ("${hit.excerpt}").`
+        );
+      }
+      if (crossTenantCheck.leaked) {
+        safetyWarnings.push(
+          `CROSS_TENANT_GUARD: Detected reference to unrelated investor(s): ${crossTenantCheck.leakedInvestors.join(", ")}.`
+        );
+      }
+      const mergedWarnings = [
+        ...baseVerification.dataQualityWarnings,
+        ...safetyWarnings,
+      ];
+      const hardenedVerification =
+        safetyWarnings.length > 0
+          ? {
+              ...baseVerification,
+              status:
+                complianceHits.length > 0 || crossTenantCheck.leaked
+                  ? ("ungrounded" as const)
+                  : baseVerification.status,
+              dataQualityWarnings: mergedWarnings,
+            }
+          : baseVerification;
+
       let criticReview = null;
-      if (this.deps.critic && rawToolOutputs.length > 0 && finalText.length >= 300) {
+      if (this.deps.critic && rawToolOutputs.length > 0 && safeFinalText.length >= 300) {
         criticReview = await this.deps.critic.review({
           userPrompt: prompt,
-          draftAnswer: finalText,
+          draftAnswer: safeFinalText,
           profile: context.profile,
-          verifiedFacts: baseVerification.verifiedMatches.map((m) => ({
+          verifiedFacts: hardenedVerification.verifiedMatches.map((m) => ({
             claim: m.rawText,
             source: m.matchedTool,
           })),
-          unverifiedClaims: baseVerification.unverifiedClaims.map((u) => u.rawText),
-          dataWarnings: baseVerification.dataQualityWarnings,
+          unverifiedClaims: hardenedVerification.unverifiedClaims.map((u) => u.rawText),
+          dataWarnings: hardenedVerification.dataQualityWarnings,
           signal,
         });
       }
 
-      const verification = { ...baseVerification, criticReview };
+      const verification = { ...hardenedVerification, criticReview };
       const visualBriefSvc = this.deps.visualBrief ?? new VisualBriefService();
       const visuals = visualBriefSvc.extract({
         investorContext: context,
@@ -502,7 +550,7 @@ export class WealthOrchestratorService {
         id: `msg_${Date.now()}_ast`,
         threadId,
         role: "assistant",
-        content: finalText || "Analysis completed.",
+        content: safeFinalText || "Analysis completed.",
         verification,
         ...(visuals ? { visuals } : {}),
         createdAt: finishedAt,

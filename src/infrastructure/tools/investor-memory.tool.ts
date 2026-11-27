@@ -3,6 +3,9 @@ import type {
   InvestorRepositoryPort,
   MemoryStorePort,
 } from "@/core/ports/repositories";
+import { PiiSafetyGuardService } from "@/core/services/pii-safety-guard.service";
+
+const safetyGuard = new PiiSafetyGuardService();
 
 export function createInvestorMemoryTool(
   investorId: string,
@@ -74,10 +77,24 @@ export function createInvestorMemoryTool(
         | "research_note"
         | "period_review";
 
-      const noteText = String(args.note_text || "").trim();
-      if (!noteText) {
+      const rawNoteText = String(args.note_text || "").trim();
+      if (!rawNoteText) {
         return { status: "error", message: "note_text is required for append_memory." };
       }
+
+      // OWASP ASI06 Memory Poisoning defense: block prompt-injection directives from entering persistent memory
+      const injectionHits = safetyGuard.detectPromptInjection(rawNoteText);
+      if (injectionHits.length > 0) {
+        return {
+          status: "blocked",
+          message: `Blocked memory write: detected untrusted instruction/memory-poisoning pattern (${injectionHits.map((h) => `${h.owaspCode}:${h.rule}`).join(", ")}).`,
+          findings: injectionHits,
+        };
+      }
+
+      // OWASP LLM02 defense: deterministically redact PII/secrets before persisting memory or audit manifest
+      const piiRes = safetyGuard.scanAndRedactPii(rawNoteText);
+      const noteText = piiRes.redactedText;
 
       const res = memory.appendMemory({
         investorSlug: slug,
@@ -88,10 +105,19 @@ export function createInvestorMemoryTool(
         investorSlug: slug,
         action: `memory_${section}`,
         before: { section },
-        after: { noteText, updatedFiles: res.updatedFiles },
+        after: {
+          noteText,
+          updatedFiles: res.updatedFiles,
+          piiRedactedCount: piiRes.findings.length,
+        },
       });
 
-      return { status: "ok", ...res, auditManifest: manifest };
+      return {
+        status: "ok",
+        ...res,
+        piiRedactedCount: piiRes.findings.length,
+        auditManifest: manifest,
+      };
     },
   };
 }

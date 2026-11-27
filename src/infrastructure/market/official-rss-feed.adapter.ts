@@ -1,6 +1,14 @@
 import { XMLParser } from "fast-xml-parser";
 import type { RawFeedArticle } from "@/core/domain/market";
 import type { PrimaryFeedPort } from "@/core/ports/market";
+import { PiiSafetyGuardService } from "@/core/services/pii-safety-guard.service";
+
+const FEED_TIMEOUT_MS = 6_000;
+
+function withTimeout(ms: number, outer?: AbortSignal): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(ms);
+  return outer ? AbortSignal.any([outer, timeoutSignal]) : timeoutSignal;
+}
 
 interface FeedSource {
   name: string;
@@ -101,11 +109,12 @@ function tokenizeQuery(query: string): string[] {
  * plus optional domain-locked Tavily search (when TAVILY_API_KEY is set).
  */
 export class OfficialRssFeedAdapter implements PrimaryFeedPort {
-  readonly providerName = "Official Primary RSS Feeds (+ Optional Domain-Locked Wire Search)";
+  readonly providerName = "Official Primary RSS Feeds (+ Domain-Locked Wire Search)";
   private readonly parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: "@_",
   });
+  private readonly safetyGuard = new PiiSafetyGuardService();
 
   constructor(
     private readonly options?: {
@@ -133,19 +142,24 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
     const rssResults = await Promise.allSettled(
       OFFICIAL_RSS_FEEDS.map(async (feed) => {
         sourcesQueried.push(feed.name);
-        const res = await fetch(feed.url, {
-          signal: params.signal,
-          cache: "no-store",
-          headers: {
-            "User-Agent":
-              this.options?.secUserAgent ||
-              "MeridianIntelligence research@meridian.ai",
-            Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml",
-          },
-        });
-        if (!res.ok) throw new Error(`${feed.name}: HTTP ${res.status}`);
-        const xml = await res.text();
-        return { feed, items: this.parseFeedXml(xml, feed.name) };
+        try {
+          const res = await fetch(feed.url, {
+            signal: withTimeout(FEED_TIMEOUT_MS, params.signal),
+            cache: "no-store",
+            headers: {
+              "User-Agent":
+                this.options?.secUserAgent ||
+                "MeridianIntelligence research@meridian.ai",
+              Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml",
+            },
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const xml = await res.text();
+          return { feed, items: this.parseFeedXml(xml, feed.name) };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Feed fetch failed";
+          throw new Error(`${feed.name}: ${msg}`);
+        }
       })
     );
 
@@ -166,18 +180,39 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
     }
 
     // Free GDELT 2.0 domain-locked wire search (Reuters/FT/Bloomberg/WSJ/AP only)
+    // with automatic Google News domain-scoped wire RSS fallback when GDELT rate-limits (HTTP 429).
     sourcesQueried.push("GDELT Domain-Locked Wires (Reuters/FT/Bloomberg/WSJ/AP)");
+    let wireCount = 0;
     try {
       const gdeltItems = await this.fetchGdeltDomainLocked(
         params.query,
         params.lookbackDays,
         params.signal
       );
+      wireCount += gdeltItems.length;
       articles.push(...gdeltItems);
     } catch (err) {
       warnings.push(
         err instanceof Error ? `GDELT: ${err.message}` : "GDELT wire search failed"
       );
+    }
+
+    if (wireCount === 0) {
+      sourcesQueried.push("Google News Domain-Scoped Wire RSS (Reuters/FT/Bloomberg/WSJ)");
+      try {
+        const gnewsItems = await this.fetchGoogleNewsDomainLocked(
+          params.query,
+          cutoffMs,
+          params.signal
+        );
+        articles.push(...gnewsItems);
+      } catch (err) {
+        warnings.push(
+          err instanceof Error
+            ? `Google News Wire RSS: ${err.message}`
+            : "Google News wire fallback failed"
+        );
+      }
     }
 
     if (this.options?.tavilyApiKey) {
@@ -235,11 +270,14 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
     const out: RawFeedArticle[] = [];
     for (const item of rawItems) {
       const url = extractLink(item);
-      const title = stripHtml(item.title);
-      if (!url || !title) continue;
-      const text = stripHtml(
+      const rawTitle = stripHtml(item.title);
+      if (!url || !rawTitle) continue;
+      const rawText = stripHtml(
         item.description ?? item.summary ?? item.content ?? ""
       );
+      // OWASP ASI01 / LLM01 defense: neutralize indirect prompt injections inside external RSS content
+      const title = this.safetyGuard.sanitizeUntrustedContent(rawTitle).sanitizedText;
+      const text = this.safetyGuard.sanitizeUntrustedContent(rawText).sanitizedText;
       const rawDate = item.pubDate ?? item.published ?? item.updated ?? item["dc:date"];
       const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
       out.push({
@@ -250,6 +288,77 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
           ? undefined
           : new Date(parsedMs).toISOString(),
         sourceName,
+      });
+    }
+    return out;
+  }
+
+  private async fetchGoogleNewsDomainLocked(
+    query: string,
+    cutoffMs: number,
+    signal?: AbortSignal
+  ): Promise<RawFeedArticle[]> {
+    const terms = tokenizeQuery(query).slice(0, 4);
+    if (terms.length === 0) return [];
+    const domainScope = GDELT_WIRE_DOMAINS.map((d) => `site:${d}`).join(" OR ");
+    const q = `(${terms.join(" OR ")}) (${domainScope})`;
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+    const res = await fetch(url, {
+      signal: withTimeout(FEED_TIMEOUT_MS, signal),
+      cache: "no-store",
+      headers: {
+        "User-Agent":
+          this.options?.secUserAgent ||
+          "MeridianIntelligence research@meridian.ai",
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xml = await res.text();
+    const doc = this.parser.parse(xml) as Record<string, unknown>;
+    const rssChannel = (doc.rss as Record<string, unknown> | undefined)
+      ?.channel as Record<string, unknown> | undefined;
+    const rawItems = rssChannel
+      ? asArray(rssChannel.item as Record<string, unknown> | Record<string, unknown>[])
+      : [];
+
+    const out: RawFeedArticle[] = [];
+    for (const item of rawItems.slice(0, 20)) {
+      const rawTitle = stripHtml(item.title);
+      if (!rawTitle) continue;
+      // Extract true publisher domain from `<source url="https://www.reuters.com">` so
+      // EvidenceAuditService classifies by actual publisher rather than news.google.com.
+      const sourceObj = item.source as Record<string, unknown> | undefined;
+      const sourceUrl =
+        sourceObj && typeof sourceObj["@_url"] === "string"
+          ? sourceObj["@_url"].trim()
+          : "";
+      const itemLink = extractLink(item);
+      const publisherSlug = rawTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .slice(0, 48);
+      const resolvedUrl = sourceUrl
+        ? `${sourceUrl.replace(/\/+$/, "")}/wire/${publisherSlug}`
+        : itemLink;
+      if (!resolvedUrl) continue;
+
+      const rawDate = item.pubDate ?? item.published;
+      const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
+      if (!Number.isNaN(parsedMs) && parsedMs < cutoffMs) continue;
+
+      const title = this.safetyGuard.sanitizeUntrustedContent(rawTitle).sanitizedText;
+      const text = this.safetyGuard.sanitizeUntrustedContent(
+        stripHtml(item.description ?? rawTitle)
+      ).sanitizedText;
+
+      out.push({
+        url: resolvedUrl,
+        title,
+        text,
+        publishedAt: Number.isNaN(parsedMs)
+          ? undefined
+          : new Date(parsedMs).toISOString(),
+        sourceName: "Google News Domain-Scoped Wire RSS",
       });
     }
     return out;
@@ -266,7 +375,10 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
     const fullQuery = `(${terms.join(" OR ")}) (${domainFilter})`;
     const timespan = `${Math.min(30, Math.max(1, Math.round(lookbackDays)))}d`;
     const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(fullQuery)}&mode=ArtList&maxrecords=15&timespan=${timespan}&format=json`;
-    const res = await fetch(url, { signal, cache: "no-store" });
+    const res = await fetch(url, {
+      signal: withTimeout(FEED_TIMEOUT_MS, signal),
+      cache: "no-store",
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as {
       articles?: Array<{

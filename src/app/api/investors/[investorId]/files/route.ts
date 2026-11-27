@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { PiiSafetyGuardService } from "@/core/services/pii-safety-guard.service";
 import { getContainer } from "@/infrastructure/container";
 import { resolveRequestRole } from "@/infrastructure/http/role";
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB text/CSV/JSON limit
+const safetyGuard = new PiiSafetyGuardService();
 
 export async function POST(
   req: NextRequest,
@@ -76,7 +78,12 @@ export async function POST(
     );
   }
 
-  const saved = memory.saveUploadedFile(profile.slug, fileName, content);
+  // Deterministic OWASP LLM02 & ASI01 defense: redact raw PII/secrets and neutralize indirect prompt injections before saving
+  const piiRes = safetyGuard.scanAndRedactPii(content);
+  const injRes = safetyGuard.sanitizeUntrustedContent(piiRes.redactedText);
+  const sanitizedContent = injRes.sanitizedText;
+
+  const saved = memory.saveUploadedFile(profile.slug, fileName, sanitizedContent);
   conversations.appendAudit({
     id: `aud_${Date.now()}_file`,
     actorRole: role,
@@ -84,9 +91,21 @@ export async function POST(
     investorName: profile.displayName,
     action: "file.uploaded",
     category: "memory",
-    metadata: { path: saved.relativePath, byteSize: saved.byteSize },
+    metadata: {
+      path: saved.relativePath,
+      byteSize: saved.byteSize,
+      piiRedactedCount: piiRes.findings.length,
+      injectionPatternsNeutralized: injRes.findings.length,
+    },
     createdAt: new Date().toISOString(),
   });
 
-  return NextResponse.json(saved, { status: 201 });
+  return NextResponse.json(
+    {
+      ...saved,
+      piiRedactedCount: piiRes.findings.length,
+      injectionPatternsNeutralized: injRes.findings.length,
+    },
+    { status: 201 }
+  );
 }
