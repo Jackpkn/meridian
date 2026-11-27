@@ -195,13 +195,37 @@ export class GeminiAgentRuntime implements AgentRuntimePort {
     );
     const declarations = toGeminiFunctionDeclarations(input.tools);
 
-    const contents: Content[] = [
-      ...input.history.map((h) => ({
-        role: h.role === "assistant" ? "model" : "user",
-        parts: [{ text: h.content }],
-      })),
-      { role: "user", parts: [{ text: input.prompt }] },
-    ];
+    let contents: Content[];
+    if (input.resumeApproval) {
+      const { checkpoint, responsePayload } = input.resumeApproval;
+      const sanitizedDecision = sanitizeForVertexStruct(
+        responsePayload
+      ) as Record<string, unknown>;
+      const resumeParts: Part[] = [
+        ...(checkpoint.siblingResponseParts as Part[]),
+        {
+          functionResponse: {
+            ...(checkpoint.pendingCall.id
+              ? { id: checkpoint.pendingCall.id }
+              : {}),
+            name: checkpoint.pendingCall.name,
+            response: sanitizedDecision,
+          },
+        },
+      ];
+      contents = [
+        ...(JSON.parse(JSON.stringify(checkpoint.contents)) as Content[]),
+        { role: "user", parts: resumeParts },
+      ];
+    } else {
+      contents = [
+        ...input.history.map((h) => ({
+          role: h.role === "assistant" ? "model" : "user",
+          parts: [{ text: h.content }],
+        })),
+        { role: "user", parts: [{ text: input.prompt }] },
+      ];
+    }
 
     let accumulatedText = "";
 
@@ -295,11 +319,41 @@ export class GeminiAgentRuntime implements AgentRuntimePort {
       contents.push({ role: "model", parts: modelParts });
 
       const responseParts: Part[] = [];
+      let interceptedApproval:
+        | {
+            callId: string;
+            call: (typeof pendingCalls)[number];
+            category: ScopedTool["category"];
+          }
+        | null = null;
+
       for (let callIdx = 0; callIdx < pendingCalls.length; callIdx++) {
         const call = pendingCalls[callIdx];
         const callId = call.id || `call_${round}_${callIdx}_${Date.now()}`;
         const tool = toolMap.get(call.name);
         const category = tool?.category ?? "market_data";
+
+        // Official Gemini HITL pattern: intercept sensitive tool calls BEFORE executing
+        if (tool?.requiresApproval) {
+          if (!interceptedApproval) {
+            interceptedApproval = { callId, call, category };
+            continue;
+          }
+          // If Gemini emitted a second approval call in the same batch, defer it cleanly
+          // so every functionCall has a 1:1 matching functionResponse upon resume.
+          responseParts.push({
+            functionResponse: {
+              ...(call.id ? { id: call.id } : {}),
+              name: call.name,
+              response: {
+                status: "deferred_pending_first_approval",
+                message:
+                  "Wait for the investor's decision on the first staged action before proposing another.",
+              },
+            },
+          });
+          continue;
+        }
 
         yield {
           type: "tool_start",
@@ -340,11 +394,34 @@ export class GeminiAgentRuntime implements AgentRuntimePort {
 
         responseParts.push({
           functionResponse: {
-            id: call.id,
+            ...(call.id ? { id: call.id } : {}),
             name: call.name,
             response: sanitized,
           },
         });
+      }
+
+      // Pause cleanly and hand exact checkpoint (with thoughtSignature + functionCall.id) to orchestrator
+      if (interceptedApproval) {
+        yield {
+          type: "approval_required",
+          callId: interceptedApproval.callId,
+          toolName: interceptedApproval.call.name,
+          category: interceptedApproval.category,
+          args: interceptedApproval.call.args,
+          checkpoint: {
+            contents: JSON.parse(JSON.stringify(contents)) as unknown[],
+            pendingCall: {
+              id: interceptedApproval.call.id,
+              name: interceptedApproval.call.name,
+              args: interceptedApproval.call.args,
+            },
+            siblingResponseParts: JSON.parse(
+              JSON.stringify(responseParts)
+            ) as unknown[],
+          },
+        };
+        return;
       }
 
       contents.push({ role: "user", parts: responseParts });

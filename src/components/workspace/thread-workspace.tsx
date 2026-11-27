@@ -205,11 +205,29 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
     decision: "approved" | "rejected",
     note?: string
   ) => {
-    await fetch(`/api/approvals/${approvalId}/decision`, {
+    const res = await fetch(`/api/approvals/${approvalId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-advisor-role": role },
       body: JSON.stringify({ decision, note }),
     });
+    const data = (await res.json().catch(() => ({}))) as {
+      resumedRunId?: string | null;
+    };
+    if (res.ok && data.resumedRunId) {
+      setStreamingText("");
+      setStreamingItems([
+        {
+          kind: "thought",
+          id: "__connecting__",
+          summary:
+            decision === "approved"
+              ? "Continuing with your approval…"
+              : "Adapting to your rejection…",
+          isLive: true,
+        },
+      ]);
+      setActiveRunId(data.resumedRunId);
+    }
     void query.refetch();
     refresh();
   };

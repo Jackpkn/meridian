@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { HitlResumeCheckpoint } from "../ports/agent";
 import type { VerificationReceipt } from "./verification";
 import type { AssistantVisualBrief } from "./visuals";
 
@@ -73,6 +74,8 @@ export interface ApprovalRequest {
   decidedAt?: string;
   decidedByRole?: AdvisorRole;
   decisionNote?: string;
+  /** Official Gemini HITL checkpoint persisted while paused on an intercepted functionCall. */
+  resumeCheckpoint?: HitlResumeCheckpoint;
 }
 
 export interface ChatMessage {

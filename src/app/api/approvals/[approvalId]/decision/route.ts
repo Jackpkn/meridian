@@ -20,13 +20,13 @@ export async function POST(
 
   const { orchestrator } = getContainer();
   try {
-    const approval = orchestrator.resolveApproval({
+    const { approval, resumedRunId } = orchestrator.resolveApproval({
       approvalId,
       decision: parsed.data.decision,
       note: parsed.data.note,
       role,
     });
-    return NextResponse.json({ approval });
+    return NextResponse.json({ approval, resumedRunId });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Approval failed";
     return NextResponse.json(

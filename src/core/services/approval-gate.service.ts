@@ -1,6 +1,10 @@
 import type { AdvisorRole, ApprovalRequest } from "../domain/conversation";
 import type { InvestorProfile } from "../domain/investor";
-import type { ScopedTool, ThreadLockPort } from "../ports/agent";
+import type {
+  HitlResumeCheckpoint,
+  ScopedTool,
+  ThreadLockPort,
+} from "../ports/agent";
 import type {
   ConversationStorePort,
   InvestorRepositoryPort,
@@ -22,12 +26,19 @@ export interface StageApprovalInput {
   targetSummary: string;
   sizingOrScope: string;
   implications: string;
+  resumeCheckpoint?: HitlResumeCheckpoint;
+}
+
+export interface ResolvedApprovalOutcome {
+  approval: ApprovalRequest;
+  responsePayload: Record<string, unknown>;
 }
 
 /**
- * Enforces Meridian's controlled execution boundary without brittle regexes:
- * provides the `stage_portfolio_action` scoped tool so the frontier model stages
- * trade/rebalance/mandate proposals for explicit human approval + signed audit manifests.
+ * Enforces Meridian's controlled execution boundary via official Gemini API Human-in-the-Loop:
+ * marks `stage_portfolio_action` with `requiresApproval: true` so the runtime intercepts the
+ * `functionCall`, checkpoints the conversation (preserving `thoughtSignature`), pauses cleanly,
+ * and resumes with a matching `functionResponse(id, name, response)` once the human decides.
  */
 export class ApprovalGateService {
   constructor(private readonly deps: ApprovalGateDeps) {}
@@ -41,8 +52,9 @@ export class ApprovalGateService {
     return {
       name: "stage_portfolio_action",
       category: "portfolio",
+      requiresApproval: true,
       description:
-        "Stage any requested trade, buy/sell order, portfolio rebalance, or risk-constraint/exclusion change as an explicit human-approval preview card. Call this whenever the user asks to execute an order or mutate portfolio/mandate settings; never execute directly.",
+        "Propose any trade, buy/sell order, portfolio rebalance, or mandate/trigger/exclusion change for explicit human approval. Calling this tool PAUSES execution immediately until the investor clicks Approve or Reject, then resumes with their exact decision and note.",
       inputSchema: {
         type: "object",
         properties: {
@@ -71,6 +83,7 @@ export class ApprovalGateService {
           "implications",
         ],
       },
+      // Fallback execute path for runtimes that don't natively emit `approval_required`
       execute: async (args) => {
         const approval = this.stageApproval({
           runId: params.runId,
@@ -91,6 +104,9 @@ export class ApprovalGateService {
           status: "staged_for_human_approval",
           approvalId: approval.id,
           actionTitle: approval.actionTitle,
+          targetSummary: approval.targetSummary,
+          sizingOrScope: approval.sizingOrScope,
+          implications: approval.implications,
           state: approval.state,
           note: "Live broker execution is disabled; approval card has been published to the user.",
         };
@@ -111,6 +127,9 @@ export class ApprovalGateService {
       implications: params.implications,
       state: "pending",
       requestedAt: now,
+      ...(params.resumeCheckpoint
+        ? { resumeCheckpoint: params.resumeCheckpoint }
+        : {}),
     };
 
     this.deps.conversations.upsertApproval(approval);
@@ -125,6 +144,7 @@ export class ApprovalGateService {
     this.deps.conversations.updateThread(params.threadId, {
       status: "waiting_approval",
       lastActivityAt: now,
+      activeLock: null,
     });
     this.deps.locks.publish(params.runId, {
       runId: params.runId,
@@ -142,7 +162,7 @@ export class ApprovalGateService {
     decision: "approved" | "rejected";
     role: AdvisorRole;
     note?: string;
-  }): ApprovalRequest {
+  }): ResolvedApprovalOutcome {
     if (params.role === "VIEWER") {
       throw new Error("FORBIDDEN_READ_ONLY: Viewer role cannot decide approvals.");
     }
@@ -150,7 +170,17 @@ export class ApprovalGateService {
     if (!approval) {
       throw new Error(`APPROVAL_NOT_FOUND: ${params.approvalId}`);
     }
-    if (approval.state !== "pending") return approval;
+    if (approval.state !== "pending") {
+      return {
+        approval,
+        responsePayload: {
+          status: approval.state === "approved" ? "approved_by_human" : "rejected_by_human",
+          decision: approval.state,
+          approvalId: approval.id,
+          actionTitle: approval.actionTitle,
+        },
+      };
+    }
 
     const decidedAt = new Date().toISOString();
     const updated: ApprovalRequest = {
@@ -179,21 +209,59 @@ export class ApprovalGateService {
       });
     }
 
-    this.deps.conversations.updateThread(approval.threadId, {
-      status: params.decision === "approved" ? "completed" : "idle",
-      lastActivityAt: decidedAt,
-    });
+    const responsePayload: Record<string, unknown> =
+      params.decision === "approved"
+        ? {
+            status: "approved_by_human",
+            decision: "approved",
+            decidedByRole: params.role,
+            decidedAt,
+            approvalId: approval.id,
+            actionTitle: approval.actionTitle,
+            targetSummary: approval.targetSummary,
+            sizingOrScope: approval.sizingOrScope,
+            implications: approval.implications,
+            advisorNote: params.note || "No additional note",
+            auditManifestPath: manifestPath || "recorded",
+            executionMode: "advisory_preview_recorded_live_broker_disabled",
+            nextStepGuidance:
+              "The investor approved this proposal and the signed audit manifest is recorded. Execute any remaining authorized updates (such as logging the thesis in knowledge_loop or updating living memory) and confirm the exact post-decision status.",
+          }
+        : {
+            status: "rejected_by_human",
+            decision: "rejected",
+            decidedByRole: params.role,
+            decidedAt,
+            approvalId: approval.id,
+            actionTitle: approval.actionTitle,
+            targetSummary: approval.targetSummary,
+            sizingOrScope: approval.sizingOrScope,
+            advisorNote: params.note || "No reason specified",
+            reason:
+              params.note || "User denied permission to execute this action.",
+            portfolioChangesMade: false,
+            nextStepGuidance:
+              "The investor rejected this proposal with zero portfolio or rule changes. Respect the rejection cleanly, address any advisor note or alternative sizing they provided, and ask how they want to proceed.",
+          };
 
-    this.deps.conversations.appendMessage(approval.investorId, {
-      id: `msg_${Date.now()}_apr`,
-      threadId: approval.threadId,
-      role: "assistant",
-      content:
-        params.decision === "approved"
-          ? `**Approval Recorded (${params.role})** — Confirmed preview for **${approval.targetSummary}** (${approval.sizingOrScope}).\n\n- Live broker execution remains disabled in v1; audit manifest saved${manifestPath ? ` at \`${manifestPath}\`` : ""}.`
-          : `**Proposal Rejected (${params.role})** — Cancelled **${approval.actionTitle}** with zero portfolio changes.${params.note ? `\n\n- **Note:** ${params.note}` : ""}`,
-      createdAt: decidedAt,
-    });
+    // Only emit a static fallback message for legacy approvals without a HITL resume checkpoint;
+    // when resumeCheckpoint exists, Gemini resumes live via official functionResponse!
+    if (!approval.resumeCheckpoint) {
+      this.deps.conversations.updateThread(approval.threadId, {
+        status: params.decision === "approved" ? "completed" : "idle",
+        lastActivityAt: decidedAt,
+      });
+      this.deps.conversations.appendMessage(approval.investorId, {
+        id: `msg_${Date.now()}_apr`,
+        threadId: approval.threadId,
+        role: "assistant",
+        content:
+          params.decision === "approved"
+            ? `**Approval Recorded (${params.role})** — Confirmed preview for **${approval.targetSummary}** (${approval.sizingOrScope}).\n\n- Live broker execution remains disabled in v1; audit manifest saved${manifestPath ? ` at \`${manifestPath}\`` : ""}.`
+            : `**Proposal Rejected (${params.role})** — Cancelled **${approval.actionTitle}** with zero portfolio changes.${params.note ? `\n\n- **Note:** ${params.note}` : ""}`,
+        createdAt: decidedAt,
+      });
+    }
 
     this.deps.locks.publish(approval.runId, {
       runId: approval.runId,
@@ -215,6 +283,6 @@ export class ApprovalGateService {
       createdAt: decidedAt,
     });
 
-    return updated;
+    return { approval: updated, responsePayload };
   }
 }

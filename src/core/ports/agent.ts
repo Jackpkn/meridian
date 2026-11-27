@@ -2,10 +2,28 @@ import type { AdvisorRole, StreamEvent, ThreadLock, ToolCategory } from "../doma
 import type { InvestorProfile } from "../domain/investor";
 import type { CriticReview } from "../domain/verification";
 
+export interface HitlResumeCheckpoint {
+  /** Exact serialized provider conversation contents (Gemini Content[] preserving thoughtSignature & functionCall). */
+  contents: unknown[];
+  /** The exact intercepted functionCall waiting on human approval/rejection. */
+  pendingCall: {
+    id?: string;
+    name: string;
+    args: Record<string, unknown>;
+  };
+  /** Any read-only sibling functionResponse parts from the same round so 1:1 call/response count holds. */
+  siblingResponseParts: unknown[];
+  /** Original prompt & tool outputs collected prior to pausing (for post-resume verification & visuals). */
+  originalPrompt?: string;
+  priorToolOutputs?: Array<{ toolName: string; output: unknown }>;
+}
+
 export interface ScopedTool {
   name: string;
   category: ToolCategory;
   description: string;
+  /** When true, the runtime intercepts this functionCall before execution and pauses for human confirmation. */
+  requiresApproval?: boolean;
   inputSchema: {
     type: "object";
     properties: Record<
@@ -38,6 +56,11 @@ export interface AgentRunInput {
   prompt: string;
   history: AgentTurnMessage[];
   tools: ScopedTool[];
+  /** Official Gemini HITL resume payload: restores paused contents and appends matching functionResponse. */
+  resumeApproval?: {
+    checkpoint: HitlResumeCheckpoint;
+    responsePayload: Record<string, unknown>;
+  };
   signal?: AbortSignal;
 }
 
@@ -64,6 +87,14 @@ export type AgentRuntimeEvent =
       args: Record<string, unknown>;
       result: unknown;
       durationMs: number;
+    }
+  | {
+      type: "approval_required";
+      callId: string;
+      toolName: string;
+      category: ToolCategory;
+      args: Record<string, unknown>;
+      checkpoint: HitlResumeCheckpoint;
     }
   | { type: "text_delta"; text: string }
   | { type: "completed"; fullText: string };

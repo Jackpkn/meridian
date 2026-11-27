@@ -8,6 +8,7 @@ import type {
 import type {
   AgentRuntimePort,
   CriticReviewPort,
+  HitlResumeCheckpoint,
   ThreadLockPort,
   ToolRegistryPort,
 } from "../ports/agent";
@@ -186,8 +187,59 @@ export class WealthOrchestratorService {
     decision: "approved" | "rejected";
     role: AdvisorRole;
     note?: string;
-  }): ApprovalRequest {
-    return this.approvalGate.resolveApproval(params);
+  }): { approval: ApprovalRequest; resumedRunId: string | null } {
+    const { approval, responsePayload } = this.approvalGate.resolveApproval(params);
+    const checkpoint = approval.resumeCheckpoint;
+    if (!checkpoint) {
+      return { approval, resumedRunId: null };
+    }
+
+    const context = this.deps.investors.loadContext(
+      approval.investorId,
+      approval.threadId
+    );
+    if (!context) {
+      return { approval, resumedRunId: null };
+    }
+
+    const resumedRunId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const lockRes = this.deps.locks.acquire({
+      threadId: approval.threadId,
+      runId: resumedRunId,
+      role: params.role,
+    });
+    if (!lockRes.acquired) {
+      return { approval, resumedRunId: null };
+    }
+
+    const now = new Date().toISOString();
+    this.deps.conversations.updateThread(approval.threadId, {
+      status: "running",
+      lastActivityAt: now,
+      activeLock: lockRes.lock,
+    });
+
+    const controller = new AbortController();
+    this.activeControllers.set(resumedRunId, controller);
+
+    void this.executeRun({
+      runId: resumedRunId,
+      lockToken: lockRes.lock.lockToken,
+      investorId: context.profile.investorId,
+      investorSlug: context.profile.slug,
+      threadId: approval.threadId,
+      prompt:
+        checkpoint.originalPrompt ||
+        `Human ${params.decision} action: ${approval.actionTitle}`,
+      role: params.role,
+      signal: controller.signal,
+      resumeApproval: {
+        checkpoint,
+        responsePayload,
+      },
+    });
+
+    return { approval, resumedRunId };
   }
 
   private async executeRun(params: {
@@ -199,8 +251,21 @@ export class WealthOrchestratorService {
     prompt: string;
     role: AdvisorRole;
     signal: AbortSignal;
+    resumeApproval?: {
+      checkpoint: HitlResumeCheckpoint;
+      responsePayload: Record<string, unknown>;
+    };
   }): Promise<void> {
-    const { runId, lockToken, investorId, investorSlug, threadId, prompt, signal } = params;
+    const {
+      runId,
+      lockToken,
+      investorId,
+      investorSlug,
+      threadId,
+      prompt,
+      signal,
+      resumeApproval,
+    } = params;
     const context = this.deps.investors.loadContext(investorId, threadId);
     if (!context) return;
 
@@ -234,8 +299,18 @@ export class WealthOrchestratorService {
       const history = this.deps.historyCompactor.compact(priorMessages);
 
       let finalText = "";
+      let pausedForApproval = false;
       const persistedThoughtRounds = new Set<number>();
-      const rawToolOutputs: Array<{ toolName: string; output: unknown }> = [];
+      const rawToolOutputs: Array<{ toolName: string; output: unknown }> =
+        resumeApproval
+          ? [
+              ...(resumeApproval.checkpoint.priorToolOutputs ?? []),
+              {
+                toolName: resumeApproval.checkpoint.pendingCall.name,
+                output: resumeApproval.responsePayload,
+              },
+            ]
+          : [];
 
       for await (const evt of this.deps.runtime.streamTurn({
         investorId,
@@ -244,11 +319,38 @@ export class WealthOrchestratorService {
         prompt,
         history,
         tools,
+        resumeApproval,
         signal,
       })) {
         if (signal.aborted) return;
 
-        if (evt.type === "thinking") {
+        if (evt.type === "approval_required") {
+          pausedForApproval = true;
+          stagedApproval = true;
+          const args = evt.args;
+          const fullCheckpoint: HitlResumeCheckpoint = {
+            ...evt.checkpoint,
+            originalPrompt: prompt,
+            priorToolOutputs: rawToolOutputs,
+          };
+          this.approvalGate.stageApproval({
+            runId,
+            threadId,
+            profile: context.profile,
+            actionTitle: String(args.action_title || "Portfolio Action Preview"),
+            targetSummary: String(
+              args.target_summary || `${context.profile.displayName} Portfolio`
+            ),
+            sizingOrScope: String(args.sizing_or_scope || "Unspecified scope"),
+            implications: String(
+              args.implications ||
+                "Requires explicit advisor/investor approval before execution."
+            ),
+            resumeCheckpoint: fullCheckpoint,
+          });
+          // True HITL pause: exit immediately without writing a premature assistant response!
+          return;
+        } else if (evt.type === "thinking") {
           const thoughtId = `thg_${runId}_r${evt.round}`;
           this.deps.locks.publish(runId, {
             runId,
@@ -350,6 +452,8 @@ export class WealthOrchestratorService {
           finalText = evt.fullText || finalText;
         }
       }
+
+      if (pausedForApproval) return;
 
       const verifier = this.deps.outputVerifier ?? new OutputVerificationService();
       const baseVerification = verifier.verify({

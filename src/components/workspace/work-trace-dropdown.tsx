@@ -8,17 +8,17 @@ import { getToolLabel, ToolStepCard } from "./tool-step-card";
 
 export type TraceStepItem =
   | {
-      kind: "thought";
-      id: string;
-      summary: string;
-      detail?: string;
-      isLive?: boolean;
-    }
+    kind: "thought";
+    id: string;
+    summary: string;
+    detail?: string;
+    isLive?: boolean;
+  }
   | {
-      kind: "tool";
-      id: string;
-      execution: ToolExecution;
-    };
+    kind: "tool";
+    id: string;
+    execution: ToolExecution;
+  };
 
 interface WorkTraceDropdownProps {
   items: TraceStepItem[];
@@ -86,7 +86,10 @@ export function WorkTraceDropdown({
 
   const primaryLabel = isLive
     ? isConnectingOnly
-      ? "Connecting to model…"
+      ? items[0].kind === "thought" &&
+        items[0].summary !== "Connecting to model…"
+        ? items[0].summary
+        : "Loading..."
       : `Working · ${getActiveStatusLabel(items)}`
     : durationLabel
       ? `Worked for ${durationLabel}`
