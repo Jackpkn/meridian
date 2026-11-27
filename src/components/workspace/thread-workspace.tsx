@@ -15,6 +15,7 @@ import { useUiStore } from "@/store/ui-store";
 import { useWorkspace } from "@/components/layout/app-shell";
 import { StatusBadge } from "@/components/ui/badge";
 import { InvestorDrawer } from "@/components/investors/investor-drawer";
+import { ApprovalDock } from "./approval-dock";
 import { ChatTimeline, type LiveTimelineItem } from "./chat-timeline";
 import { PromptComposer } from "./prompt-composer";
 
@@ -233,6 +234,9 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
   }
 
   const { profile } = detail.context;
+  const pendingApprovals = detail.approvals.filter(
+    (a) => a.state === "pending"
+  );
   const starterPrompts = [
     `Why did Gold fall recently? Verify live prices, check direct & indirect cross-asset drivers, isolate unexplained residuals, and assess impact on ${profile.displayName}.`,
     `Evaluate adding $50,000 of BTC for ${profile.displayName} against exclusions, caps, and emergency runway.`,
@@ -295,7 +299,7 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
           </div>
         </div>
 
-        {/* Composer */}
+        {/* Composer & Docked Pending Approvals */}
         <div className="shrink-0 px-4 pb-4 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-2">
             {errorMsg && (
@@ -303,6 +307,11 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
                 {errorMsg}
               </div>
             )}
+            <ApprovalDock
+              approvals={pendingApprovals}
+              role={role}
+              onDecide={handleDecideApproval}
+            />
             <PromptComposer
               investorName={profile.displayName}
               value={draft}

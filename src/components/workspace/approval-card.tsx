@@ -1,79 +1,100 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  XCircle,
+} from "lucide-react";
 import type { AdvisorRole, ApprovalRequest } from "@/core/domain/conversation";
+import { cn } from "@/lib/cn";
 
 interface ApprovalCardProps {
   approval: ApprovalRequest;
   role: AdvisorRole;
-  onDecide: (approvalId: string, decision: "approved" | "rejected", note?: string) => Promise<void>;
+  onDecide: (
+    approvalId: string,
+    decision: "approved" | "rejected",
+    note?: string
+  ) => Promise<void>;
 }
 
-export function ApprovalCard({ approval, role, onDecide }: ApprovalCardProps) {
-  const [note, setNote] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+/**
+ * Compact inline audit marker inside the chat transcript:
+ * - While pending, points cleanly to the docked ApprovalDock pinned above the composer.
+ * - Once approved/rejected, displays a scannable 1-line decision receipt with expandable detail.
+ */
+export function ApprovalCard({ approval }: ApprovalCardProps) {
+  const [open, setOpen] = useState(false);
 
-  const decide = async (decision: "approved" | "rejected") => {
-    setSubmitting(true);
-    try {
-      await onDecide(approval.id, decision, note.trim() || undefined);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const meta =
+    approval.state === "approved"
+      ? {
+          icon: CheckCircle2,
+          tone: "text-emerald-700 dark:text-emerald-300",
+          label: "Approved",
+        }
+      : approval.state === "rejected"
+        ? {
+            icon: XCircle,
+            tone: "text-rose-700 dark:text-rose-300",
+            label: "Rejected",
+          }
+        : {
+            icon: Clock,
+            tone: "text-gold",
+            label: "Pending review below",
+          };
+
+  const Icon = meta.icon;
 
   return (
-    <div className="my-3 rounded-2xl border border-amber-500/35 bg-amber-500/8 p-4 space-y-3 text-xs">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 font-semibold text-ink">
-          <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-300" />
-          <span>{approval.actionTitle}</span>
-        </div>
-        <span className="rounded-full border border-rule bg-paper px-2 py-0.5 font-mono text-[10px] uppercase">
-          {approval.state}
+    <div className="py-0.5 text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="group inline-flex max-w-full flex-wrap items-center gap-1.5 text-left text-muted-ink hover:text-ink transition-colors"
+      >
+        <Icon className={cn("h-3.5 w-3.5 shrink-0", meta.tone)} />
+        <span className={cn("font-medium", meta.tone)}>{meta.label}</span>
+        <span className="text-muted-ink">·</span>
+        <span className="font-medium text-ink truncate">
+          {approval.actionTitle}
         </span>
-      </div>
+        {approval.decisionNote && (
+          <span className="text-muted-ink italic truncate max-w-[260px]">
+            — &ldquo;{approval.decisionNote}&rdquo;
+          </span>
+        )}
+        {open ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+        )}
+      </button>
 
-      <div className="space-y-1 text-ink/90">
-        <div>
-          <strong className="text-ink">Target:</strong> {approval.targetSummary}
-        </div>
-        <div>
-          <strong className="text-ink">Scope:</strong> {approval.sizingOrScope}
-        </div>
-        <p className="text-muted-ink">{approval.implications}</p>
-      </div>
-
-      {approval.state === "pending" && role !== "VIEWER" && (
-        <div className="space-y-2 pt-1">
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Optional advisor sign-off note..."
-            className="w-full rounded-lg border border-rule bg-paper px-3 py-1.5 text-xs text-ink"
-          />
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => decide("approved")}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Approve Preview
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => decide("rejected")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-paper px-3 py-1.5 font-medium text-ink hover:bg-linen disabled:opacity-50"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              Reject
-            </button>
+      {open && (
+        <div className="mt-1.5 ml-1.5 border-l border-rule/80 pl-3.5 space-y-1 text-[11.5px] text-muted-ink">
+          <div>
+            <span className="font-medium text-ink">Target: </span>
+            {approval.targetSummary}
           </div>
+          <div>
+            <span className="font-medium text-ink">Scope: </span>
+            {approval.sizingOrScope}
+          </div>
+          <p className="leading-relaxed">{approval.implications}</p>
+          {approval.decidedByRole && (
+            <div className="font-mono text-[10.5px]">
+              Decided by {approval.decidedByRole}
+              {approval.decidedAt
+                ? ` · ${new Date(approval.decidedAt).toLocaleString()}`
+                : ""}
+            </div>
+          )}
         </div>
       )}
     </div>
