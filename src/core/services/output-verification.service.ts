@@ -9,6 +9,9 @@ import { DataQualityGuardService } from "./data-quality-guard.service";
 
 interface PoolNumber {
   value: number;
+  kind: "currency" | "percent" | "bps" | "any";
+  symbol?: string;
+  currency?: string;
   toolName: string;
   fieldPath: string;
 }
@@ -18,6 +21,18 @@ const CURRENCY_REGEX =
   /(?<!\w)([+-]?)\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s+(trillion|billion|million|thousand)\b|([TBMKtbmk])(?![\w-]))?/gi;
 const PERCENT_REGEX = /(?<!\w)([+-]?\d+(?:\.\d+)?)%/g;
 const BPS_REGEX = /(?<!\w)([+-]?\d+(?:\.\d+)?)\s*(?:bps|basis\s+points?)\b/gi;
+
+function inferPoolKind(fieldPath: string): PoolNumber["kind"] {
+  const lower = fieldPath.toLowerCase();
+  if (/bps|basis/.test(lower)) return "bps";
+  if (/pct|percent|margin|rate|yield|ratio|weight|drawdown|return|vol|var|cvar|growth|apr/.test(lower)) {
+    return "percent";
+  }
+  if (/usd|value|cash|income|price|close|high|low|basis|amount|budget|headroom|impact|drag|fee|debt|revenue|balance|payment|surplus|outflow|living|savings/.test(lower)) {
+    return "currency";
+  }
+  return "any";
+}
 
 function scaleSuffix(suffix?: string): number {
   const s = (suffix || "").trim().toLowerCase();
@@ -45,15 +60,17 @@ function harvestNumbersFromText(
   if (!text) return;
   for (const m of text.matchAll(CURRENCY_REGEX)) {
     const n = parseCurrencyMatch(m);
-    if (Number.isFinite(n)) pool.push({ value: n, toolName, fieldPath });
+    if (Number.isFinite(n)) {
+      pool.push({ value: n, kind: "currency", currency: "USD", toolName, fieldPath });
+    }
   }
   for (const m of text.matchAll(PERCENT_REGEX)) {
     const n = Number(m[1]);
-    if (Number.isFinite(n)) pool.push({ value: n, toolName, fieldPath });
+    if (Number.isFinite(n)) pool.push({ value: n, kind: "percent", toolName, fieldPath });
   }
   for (const m of text.matchAll(BPS_REGEX)) {
     const n = Number(m[1]);
-    if (Number.isFinite(n)) pool.push({ value: n, toolName, fieldPath });
+    if (Number.isFinite(n)) pool.push({ value: n, kind: "bps", toolName, fieldPath });
   }
 }
 
@@ -67,14 +84,30 @@ function collectGroundTruth(
   fieldPath: string,
   numbers: PoolNumber[],
   urls: Set<string>,
-  depth = 0
+  depth = 0,
+  ctxMeta?: { symbol?: string; currency?: string }
 ): void {
   if (depth > 8 || val === null || val === undefined) return;
   if (typeof val === "number" && Number.isFinite(val)) {
-    numbers.push({ value: val, toolName, fieldPath });
+    const inferredKind = inferPoolKind(fieldPath);
+    numbers.push({
+      value: val,
+      kind: inferredKind,
+      symbol: ctxMeta?.symbol,
+      currency: ctxMeta?.currency,
+      toolName,
+      fieldPath,
+    });
     // Common financial unit equivalences (e.g. 0.42 pct pts <-> 42 bps; ratio 0.556 <-> 55.6%)
     if (Math.abs(val) > 0 && Math.abs(val) <= 10) {
-      numbers.push({ value: Number((val * 100).toFixed(4)), toolName, fieldPath: `${fieldPath} (x100)` });
+      numbers.push({
+        value: Number((val * 100).toFixed(4)),
+        kind: inferredKind === "currency" ? "any" : "bps",
+        symbol: ctxMeta?.symbol,
+        currency: ctxMeta?.currency,
+        toolName,
+        fieldPath: `${fieldPath} (x100)`,
+      });
     }
     return;
   }
@@ -87,52 +120,126 @@ function collectGroundTruth(
   }
   if (Array.isArray(val)) {
     val.slice(0, 80).forEach((item, idx) =>
-      collectGroundTruth(item, toolName, `${fieldPath}[${idx}]`, numbers, urls, depth + 1)
+      collectGroundTruth(item, toolName, `${fieldPath}[${idx}]`, numbers, urls, depth + 1, ctxMeta)
     );
     return;
   }
   if (typeof val === "object") {
-    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-      collectGroundTruth(v, toolName, fieldPath ? `${fieldPath}.${k}` : k, numbers, urls, depth + 1);
+    const rec = val as Record<string, unknown>;
+    const rawSym =
+      typeof rec.requestedSymbol === "string"
+        ? rec.requestedSymbol
+        : typeof rec.targetSymbol === "string"
+          ? rec.targetSymbol
+          : typeof rec.symbol === "string"
+            ? rec.symbol
+            : typeof rec.ticker === "string"
+              ? rec.ticker
+              : undefined;
+    const rawCurr =
+      typeof rec.currency === "string"
+        ? rec.currency
+        : typeof rec.baseCurrency === "string"
+          ? rec.baseCurrency
+          : undefined;
+    const nextMeta = {
+      symbol: rawSym ? rawSym.toUpperCase() : ctxMeta?.symbol,
+      currency: rawCurr ? rawCurr.toUpperCase() : ctxMeta?.currency,
+    };
+    for (const [k, v] of Object.entries(rec)) {
+      collectGroundTruth(
+        v,
+        toolName,
+        fieldPath ? `${fieldPath}.${k}` : k,
+        numbers,
+        urls,
+        depth + 1,
+        nextMeta
+      );
     }
   }
 }
 
+function kindsCompatible(
+  claimKind: VerifiedClaimMatch["kind"],
+  poolKind: PoolNumber["kind"]
+): boolean {
+  if (poolKind === "any") return true;
+  if (claimKind === poolKind) return true;
+  // Percentages & bps can legitimately cross-convert (e.g. 0.42% <-> 42 bps)
+  if ((claimKind === "bps" && poolKind === "percent") || (claimKind === "percent" && poolKind === "bps")) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Finds the mathematically closest match in the verified pool rather than the first fuzzy hit:
- * ranks by relative distance first, then exact sign agreement, then live tool provenance.
+ * Context-bound numeric provenance matcher:
+ * Checks unit/kind compatibility (currency vs % vs bps), enforces entity/symbol attribution
+ * when the surrounding sentence names a specific asset from the tool pool (catching misattributed
+ * figures like claiming GLD fell -14.06% when -14.06% belongs strictly to NVDA), and ranks by
+ * closest relative distance + exact sign agreement.
  */
 function matchesPool(
   candidate: number,
-  pool: PoolNumber[]
-): PoolNumber | null {
+  claimKind: VerifiedClaimMatch["kind"],
+  pool: PoolNumber[],
+  contextSymbols: string[]
+): { match: PoolNumber | null; mismatchReason?: string } {
   const absCand = Math.abs(candidate);
   let bestEntry: PoolNumber | null = null;
   let bestScore = Infinity;
+  let wrongSymbolCandidate: PoolNumber | null = null;
 
   for (const entry of pool) {
+    if (!kindsCompatible(claimKind, entry.kind)) continue;
     const absEntry = Math.abs(entry.value);
     const diff = Math.abs(absCand - absEntry);
     const relTol = Math.max(0.08, absEntry * 0.015);
     if (diff > relTol) continue;
+
+    // If the claim sentence explicitly names 1 specific tracked asset (e.g. GLD)
+    // and this tool figure belongs strictly to a DIFFERENT asset (e.g. NVDA), reject cross-asset confusion!
+    const hasExplicitMismatch =
+      contextSymbols.length === 1 &&
+      Boolean(entry.symbol) &&
+      entry.symbol !== contextSymbols[0] &&
+      entry.toolName !== "investor_profile" &&
+      entry.toolName !== "investor_policy" &&
+      entry.toolName !== "user_prompt";
+
+    if (hasExplicitMismatch) {
+      if (!wrongSymbolCandidate) wrongSymbolCandidate = entry;
+      continue;
+    }
 
     const relErr = diff / Math.max(1, absEntry);
     const signPenalty =
       candidate !== 0 && entry.value !== 0 && Math.sign(candidate) !== Math.sign(entry.value)
         ? 0.05
         : 0;
+    const symbolBonus =
+      entry.symbol && contextSymbols.includes(entry.symbol) ? -0.005 : 0;
     const provenanceTieBreaker =
       entry.toolName === "investor_profile" || entry.toolName === "investor_policy"
         ? 0.002
         : 0;
-    const score = relErr + signPenalty + provenanceTieBreaker;
+    const score = relErr + signPenalty + provenanceTieBreaker + symbolBonus;
 
     if (score < bestScore) {
       bestScore = score;
       bestEntry = entry;
     }
   }
-  return bestEntry;
+
+  if (bestEntry) return { match: bestEntry };
+  if (wrongSymbolCandidate) {
+    return {
+      match: null,
+      mismatchReason: `Context mismatch: figure matches ${wrongSymbolCandidate.symbol} (${wrongSymbolCandidate.toolName}.${wrongSymbolCandidate.fieldPath}), not ${contextSymbols[0]}.`,
+    };
+  }
+  return { match: null };
 }
 
 /**
@@ -205,10 +312,45 @@ export class OutputVerificationService {
     const unverifiedClaims: UnverifiedClaim[] = [];
     const seenRaw = new Set<string>();
 
+    // Build set of tracked asset symbols present in this turn's tool outputs for context binding
+    const trackedToolSymbols = Array.from(
+      new Set(
+        pool
+          .map((p) => p.symbol)
+          .filter(
+            (s): s is string =>
+              typeof s === "string" && s.length >= 2 && s !== "CASH"
+          )
+      )
+    );
+
+    const extractNearbySymbols = (matchIndex: number, matchLen: number): string[] => {
+      if (trackedToolSymbols.length === 0) return [];
+      const start = Math.max(0, matchIndex - 70);
+      const end = Math.min(params.responseText.length, matchIndex + matchLen + 45);
+      const snippet = params.responseText.slice(start, end);
+      // Restrict to current sentence/clause (without breaking on decimal dots) so neighboring bullets don't bleed symbols
+      const sentenceBounds = snippet.split(/(?:[\n!?]+|\.(?=\s|$))/);
+      const relOffset = matchIndex - start;
+      let cursor = 0;
+      let activeClause = snippet;
+      for (const seg of sentenceBounds) {
+        if (relOffset >= cursor && relOffset <= cursor + seg.length + 1) {
+          activeClause = seg;
+          break;
+        }
+        cursor += seg.length + 1;
+      }
+      return trackedToolSymbols.filter((sym) =>
+        new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(activeClause)
+      );
+    };
+
     const checkNumeric = (
       rawText: string,
       value: number,
-      kind: VerifiedClaimMatch["kind"]
+      kind: VerifiedClaimMatch["kind"],
+      matchIndex: number
     ) => {
       const key = `${kind}:${rawText}`;
       if (seenRaw.has(key) || !Number.isFinite(value)) return;
@@ -217,7 +359,8 @@ export class OutputVerificationService {
       // Ignore trivial 0% / 100% conceptual bounds
       if (kind === "percent" && (value === 0 || value === 100)) return;
 
-      const hit = matchesPool(value, pool);
+      const contextSymbols = extractNearbySymbols(matchIndex, rawText.length);
+      const { match: hit, mismatchReason } = matchesPool(value, kind, pool, contextSymbols);
       if (hit) {
         verifiedMatches.push({
           rawText,
@@ -231,21 +374,23 @@ export class OutputVerificationService {
         unverifiedClaims.push({
           rawText,
           kind,
-          reason: `Figure '${rawText}' did not match any tool output or investor profile value in this turn.`,
+          reason:
+            mismatchReason ??
+            `Figure '${rawText}' did not match any compatible (${kind}) tool output or investor profile value in this turn.`,
         });
       }
     };
 
     for (const m of params.responseText.matchAll(CURRENCY_REGEX)) {
-      checkNumeric(m[0].trim(), parseCurrencyMatch(m), "currency");
+      checkNumeric(m[0].trim(), parseCurrencyMatch(m), "currency", m.index ?? 0);
     }
 
     for (const m of params.responseText.matchAll(PERCENT_REGEX)) {
-      checkNumeric(m[0].trim(), Number(m[1]), "percent");
+      checkNumeric(m[0].trim(), Number(m[1]), "percent", m.index ?? 0);
     }
 
     for (const m of params.responseText.matchAll(BPS_REGEX)) {
-      checkNumeric(m[0].trim(), Number(m[1]), "bps");
+      checkNumeric(m[0].trim(), Number(m[1]), "bps", m.index ?? 0);
     }
 
     // 5. Verify every cited URL against tool-returned URLs (catches fabricated citations)

@@ -48,6 +48,8 @@ export interface PortfolioRiskReport {
   historicalMaxDrawdownPct: number;
   riskContributions: HoldingRiskContribution[];
   stressScenarios: StressScenarioResult[];
+  /** Explicit model assumptions, sample-size bounds, and fat-tail / correlation-breakdown caveats. */
+  modelAssumptionsAndLimitations: string[];
   methodologyNote: string;
 }
 
@@ -368,6 +370,17 @@ export class PortfolioRiskService {
       };
     });
 
+    const modelAssumptionsAndLimitations: string[] = [
+      `Historical lookback sample is ${commonDates.length} aligned trading days — VaR/CVaR estimates only reflect regimes observed in this window and may severely understate tail risk during structural shocks.`,
+      "Correlations between equities, gold, and crypto frequently spike toward +1.0 during systemic margin washes, temporarily eroding the modeled diversification ratio.",
+      "Non-parametric 95% daily VaR/CVaR does not model overnight gap risk, trading halts, or forced-liquidation slippage; always weight the deterministic stress scenarios alongside VaR.",
+    ];
+    if (commonDates.length < 40) {
+      modelAssumptionsAndLimitations.unshift(
+        `SMALL_SAMPLE_WARNING: Only ${commonDates.length} aligned trading days available; covariance & VaR estimates have high estimation error (shrinkage delta=${shrinkageIntensity}).`
+      );
+    }
+
     return {
       investorName: profile.displayName,
       totalPortfolioUsd: totalValue,
@@ -382,8 +395,9 @@ export class PortfolioRiskService {
       historicalMaxDrawdownPct,
       riskContributions,
       stressScenarios,
+      modelAssumptionsAndLimitations,
       methodologyNote:
-        "Portfolio variance computed via Ledoit-Wolf constant-correlation shrinkage covariance (w^T Sigma_hat w) on aligned live daily returns, paired with non-parametric 95% VaR/CVaR and wealth liquidity stress tests.",
+        "Portfolio variance computed via Ledoit-Wolf constant-correlation shrinkage covariance (w^T Sigma_hat w) on aligned live daily returns, paired with non-parametric 95% VaR/CVaR, wealth liquidity stress tests, and explicit tail-risk caveats.",
     };
   }
 }

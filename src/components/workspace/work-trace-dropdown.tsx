@@ -55,6 +55,9 @@ export function WorkTraceDropdown({
 }: WorkTraceDropdownProps) {
   // Expanded while live so progress is visible; auto-collapsed once finished
   const [open, setOpen] = useState(isLive);
+  // Client-safe default: show structured tool checks, inputs, outputs & latencies;
+  // keep raw private model chain-of-thought hidden unless explicitly toggled for debugging.
+  const [showRawReasoning, setShowRawReasoning] = useState(false);
 
   if (items.length === 0) return null;
 
@@ -65,7 +68,9 @@ export function WorkTraceDropdown({
   const toolItems = items.filter(
     (i): i is Extract<TraceStepItem, { kind: "tool" }> => i.kind === "tool"
   );
-  const thoughtCount = items.length - toolItems.length;
+  const thoughtItems = items.filter(
+    (i): i is Extract<TraceStepItem, { kind: "thought" }> => i.kind === "thought"
+  );
   const totalToolMs = toolItems.reduce(
     (sum, t) => sum + (t.execution.durationMs ?? 0),
     0
@@ -75,14 +80,11 @@ export function WorkTraceDropdown({
   const countParts: string[] = [];
   if (toolItems.length > 0) {
     countParts.push(
-      `${toolItems.length} ${toolItems.length === 1 ? "check" : "checks"}`
+      `${toolItems.length} ${toolItems.length === 1 ? "verified check" : "verified checks"}`
     );
   }
-  if (thoughtCount > 0) {
-    countParts.push(
-      `${thoughtCount} ${thoughtCount === 1 ? "thought" : "thoughts"}`
-    );
-  }
+
+  const visibleItems = showRawReasoning ? items : toolItems;
 
   const primaryLabel = isLive
     ? isConnectingOnly
@@ -123,7 +125,12 @@ export function WorkTraceDropdown({
 
       {open && !isConnectingOnly && (
         <div className="mt-2 ml-1.5 border-l border-rule/80 pl-3.5 space-y-2">
-          {items.map((item) =>
+          {visibleItems.length === 0 && isLive && (
+            <div className="text-xs text-muted-ink">
+              Executing analytical checks…
+            </div>
+          )}
+          {visibleItems.map((item) =>
             item.kind === "thought" ? (
               <ThinkingBlock
                 key={item.id}
@@ -135,6 +142,17 @@ export function WorkTraceDropdown({
             ) : (
               <ToolStepCard key={item.id} execution={item.execution} />
             )
+          )}
+          {thoughtItems.length > 0 && !isLive && (
+            <button
+              type="button"
+              onClick={() => setShowRawReasoning((v) => !v)}
+              className="font-mono text-[10px] text-muted-ink/80 hover:text-ink underline-offset-2 hover:underline"
+            >
+              {showRawReasoning
+                ? "Hide raw model reasoning"
+                : `Show raw model reasoning (${thoughtItems.length} dev notes)`}
+            </button>
           )}
         </div>
       )}

@@ -69,7 +69,10 @@ export type PositionSizingPlan = z.infer<typeof PositionSizingPlanSchema>;
 export const TaxAndCostImpactSchema = z.object({
   action: z.enum(["buy", "sell", "rebalance"]),
   symbol: z.string(),
-  holdingPeriodStatus: z.enum(["long_term", "short_term", "n/a"]),
+  jurisdiction: z.string().optional(),
+  jurisdictionRuleApplied: z.string().optional(),
+  washSaleRuleApplicable: z.boolean().optional(),
+  holdingPeriodStatus: z.enum(["long_term", "short_term", "exempt", "n/a"]),
   realizedGainUsd: z.number(),
   applicableTaxRatePct: z.number(),
   estimatedTaxDragUsd: z.number(),
@@ -85,6 +88,20 @@ export const TaxAndCostImpactSchema = z.object({
 
 export type TaxAndCostImpact = z.infer<typeof TaxAndCostImpactSchema>;
 
+export const OpportunityCostAlternativeSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  category: z.enum(["risk_free_cash", "debt_paydown", "broad_index", "rebalance_trim"]),
+  expectedAnnualBenefitPct: z.number(),
+  downsideRiskPct: z.number(),
+  rationale: z.string(),
+  beatsProposedTrade: z.boolean(),
+});
+
+export type OpportunityCostAlternative = z.infer<
+  typeof OpportunityCostAlternativeSchema
+>;
+
 export const DecisionScoreCardSchema = z.object({
   investorName: z.string(),
   symbol: z.string(),
@@ -96,6 +113,8 @@ export const DecisionScoreCardSchema = z.object({
   gates: z.array(DecisionGateSchema),
   positionSizing: PositionSizingPlanSchema,
   taxAndCostImpact: TaxAndCostImpactSchema.optional(),
+  opportunityCostAlternatives: z.array(OpportunityCostAlternativeSchema).optional(),
+  preferredAlternativeSummary: z.string().nullable().optional(),
   finalDecision: z.enum(["Consider", "Hold / Monitor", "No Action", "Avoid"]),
   overrideReason: z.string().nullable(),
   suitabilityFlags: z.array(z.string()),

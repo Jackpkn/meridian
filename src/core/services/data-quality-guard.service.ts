@@ -1,4 +1,5 @@
 import type { CompanyFundamentals } from "../domain/decision";
+import type { InvestorProfile } from "../domain/investor";
 import type { MacroDriverSnapshot, MarketMoveWindow } from "../domain/market";
 
 /**
@@ -84,6 +85,40 @@ export class DataQualityGuardService {
         );
       }
     }
+    return warnings;
+  }
+
+  /**
+   * Checks investor profile freshness and data provenance (self-reported vs broker-synced)
+   * so stale or unconfirmed financial snapshots trigger explicit Gate 1 cautions.
+   */
+  checkProfileFreshness(profile: InvestorProfile, referenceDateIso?: string): string[] {
+    const warnings: string[] = [];
+    const refMs = referenceDateIso ? Date.parse(referenceDateIso) : Date.now();
+    const asOfStr = profile.dataProvenance?.confirmedAt ?? profile.asOf;
+    const asOfMs = Date.parse(asOfStr);
+
+    if (Number.isFinite(asOfMs) && Number.isFinite(refMs)) {
+      const ageDays = Math.floor((refMs - asOfMs) / (24 * 3600 * 1000));
+      if (ageDays > 90) {
+        warnings.push(
+          `PROFILE_STALE: Investor profile for ${profile.displayName} was last confirmed ${ageDays} days ago (${asOfStr.slice(0, 10)}) — verify current income, liabilities, and cash before sizing.`
+        );
+      }
+    }
+
+    const source = profile.dataProvenance?.source ?? "self_reported";
+    if (source === "self_reported") {
+      const hasAnyBrokerHolding = profile.portfolio.holdings.some(
+        (h) => h.provenance?.source === "broker_csv" || h.provenance?.source === "alpaca_api"
+      );
+      if (!hasAnyBrokerHolding) {
+        warnings.push(
+          `PROFILE_SELF_REPORTED: Holdings and cash flow for ${profile.displayName} are self-reported (not yet reconciled against a broker CSV or read-only broker feed).`
+        );
+      }
+    }
+
     return warnings;
   }
 

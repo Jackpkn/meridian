@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export const DataProvenanceSchema = z.object({
+  source: z
+    .enum([
+      "self_reported",
+      "broker_csv",
+      "alpaca_api",
+      "paper_ledger",
+      "advisor_verified",
+    ])
+    .default("self_reported"),
+  confirmedAt: z.string().optional(),
+  note: z.string().optional(),
+});
+
 export const HoldingSchema = z.object({
   symbol: z.string().min(1),
   name: z.string().min(1),
@@ -14,6 +28,8 @@ export const HoldingSchema = z.object({
   acquiredAt: z.string().optional(),
   /** Optional annual ETF/fund expense ratio in basis points (e.g. 9 = 0.09%). */
   expenseRatioBps: z.number().min(0).max(500).optional(),
+  /** Tracks whether this holding came from broker sync, paper ledger, or self-reported entry. */
+  provenance: DataProvenanceSchema.optional(),
 });
 
 export const RecentLossSaleSchema = z.object({
@@ -79,6 +95,7 @@ export const InvestorProfileSchema = z.object({
   }),
   constraints: InvestorConstraintsSchema,
   taxProfile: TaxProfileSchema.optional(),
+  dataProvenance: DataProvenanceSchema.optional(),
   nextReviewTrigger: z.string(),
 });
 

@@ -290,6 +290,9 @@ export class BrokerImportService {
     const addedSymbols: string[] = [];
     const updatedSymbols: string[] = [];
 
+    const syncSource = /alpaca/i.test(synced.providerLabel) ? "alpaca_api" : "broker_csv";
+    const syncedAt = new Date().toISOString();
+
     for (const pos of synced.positions) {
       const sym = pos.symbol.toUpperCase();
       if (sym === "CASH") continue;
@@ -321,6 +324,11 @@ export class BrokerImportService {
         ...(prev?.expenseRatioBps !== undefined
           ? { expenseRatioBps: prev.expenseRatioBps }
           : {}),
+        provenance: {
+          source: syncSource,
+          confirmedAt: syncedAt,
+          note: synced.providerLabel,
+        },
       });
     }
 
@@ -344,6 +352,11 @@ export class BrokerImportService {
 
     const updatedProfile = recalculatePortfolioWeights({
       ...profile,
+      dataProvenance: {
+        source: syncSource,
+        confirmedAt: syncedAt,
+        note: `Synced via ${synced.providerLabel}`,
+      },
       portfolio: {
         totalValue: 0,
         liquidCash: nextCash,

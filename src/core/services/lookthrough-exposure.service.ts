@@ -34,6 +34,14 @@ export interface RiskCapacityAssessment {
   capacitySummary: string;
 }
 
+export interface FundLookThroughCoverage {
+  symbol: string;
+  source: "live_override" | "nport_reference" | "unmapped_fund";
+  asOfDate: string;
+  mappedWeightPct: number;
+  unmappedRemainderPct: number;
+}
+
 export interface LookThroughReport {
   investorName: string;
   totalPortfolioUsd: number;
@@ -46,6 +54,9 @@ export interface LookThroughReport {
     liquidEtfAndTreasuryPct: number;
     highVolDigitalPct: number;
   };
+  /** Discloses per-ETF / mutual-fund look-through completeness % and constituent freshness date. */
+  fundCoverage: FundLookThroughCoverage[];
+  portfolioLookThroughCoveragePct: number;
   methodologyNote: string;
 }
 
@@ -99,7 +110,48 @@ const DEFAULT_NPORT_ETF_CATALOG: Record<string, EtfConstituentWeight[]> = {
     { symbol: "AVGO", name: "Broadcom Inc", sector: "Semiconductors & AI", weightPct: 4.1 },
     { symbol: "SCHD_VALUE", name: "US Dividend Equity Basket", sector: "Dividend & Value Equity", weightPct: 95.9 },
   ],
+  VTI: [
+    { symbol: "NVDA", name: "NVIDIA Corp", sector: "Semiconductors & AI", weightPct: 5.9 },
+    { symbol: "AAPL", name: "Apple Inc", sector: "Technology & AI", weightPct: 6.1 },
+    { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology & AI", weightPct: 5.5 },
+    { symbol: "AMZN", name: "Amazon.com Inc", sector: "Technology & AI", weightPct: 3.4 },
+    { symbol: "VTI_OTHER", name: "Total US Stock Market Remainder", sector: "Broad US Equity", weightPct: 79.1 },
+  ],
+  IVV: [
+    { symbol: "NVDA", name: "NVIDIA Corp", sector: "Semiconductors & AI", weightPct: 6.8 },
+    { symbol: "AAPL", name: "Apple Inc", sector: "Technology & AI", weightPct: 6.9 },
+    { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology & AI", weightPct: 6.3 },
+    { symbol: "IVV_OTHER", name: "S&P 500 Diversified Remainder", sector: "Broad US Equity", weightPct: 80.0 },
+  ],
+  SOXX: [
+    { symbol: "NVDA", name: "NVIDIA Corp", sector: "Semiconductors & AI", weightPct: 9.2 },
+    { symbol: "AVGO", name: "Broadcom Inc", sector: "Semiconductors & AI", weightPct: 8.6 },
+    { symbol: "AMD", name: "Advanced Micro Devices", sector: "Semiconductors & AI", weightPct: 7.4 },
+    { symbol: "TSM", name: "Taiwan Semiconductor", sector: "Semiconductors & AI", weightPct: 4.3 },
+    { symbol: "SOXX_OTHER", name: "Semiconductor Index Remainder", sector: "Semiconductors & AI", weightPct: 70.5 },
+  ],
+  // Mutual funds (S&P 500 index funds: Vanguard VFIAX, Fidelity FXAIX, Schwab SWPPX)
+  VFIAX: [
+    { symbol: "NVDA", name: "NVIDIA Corp", sector: "Semiconductors & AI", weightPct: 6.8 },
+    { symbol: "AAPL", name: "Apple Inc", sector: "Technology & AI", weightPct: 6.9 },
+    { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology & AI", weightPct: 6.3 },
+    { symbol: "VFIAX_OTHER", name: "S&P 500 Mutual Fund Remainder", sector: "Broad US Equity", weightPct: 80.0 },
+  ],
+  FXAIX: [
+    { symbol: "NVDA", name: "NVIDIA Corp", sector: "Semiconductors & AI", weightPct: 6.8 },
+    { symbol: "AAPL", name: "Apple Inc", sector: "Technology & AI", weightPct: 6.9 },
+    { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology & AI", weightPct: 6.3 },
+    { symbol: "FXAIX_OTHER", name: "S&P 500 Mutual Fund Remainder", sector: "Broad US Equity", weightPct: 80.0 },
+  ],
+  SWPPX: [
+    { symbol: "NVDA", name: "NVIDIA Corp", sector: "Semiconductors & AI", weightPct: 6.8 },
+    { symbol: "AAPL", name: "Apple Inc", sector: "Technology & AI", weightPct: 6.9 },
+    { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology & AI", weightPct: 6.3 },
+    { symbol: "SWPPX_OTHER", name: "S&P 500 Mutual Fund Remainder", sector: "Broad US Equity", weightPct: 80.0 },
+  ],
 };
+
+const NPORT_REFERENCE_AS_OF = "2026-09-30";
 
 function inferSectorFromHolding(symbol: string, assetClass: string): string {
   const sym = symbol.toUpperCase();
@@ -159,9 +211,12 @@ export class LookThroughExposureService {
       }
     >();
     const sectorMap = new Map<string, number>();
+    const fundCoverage: FundLookThroughCoverage[] = [];
+    const todayIso = new Date().toISOString().slice(0, 10);
 
     let immediateCashUsd = 0;
     let highVolDigitalUsd = 0;
+    let coveredPortfolioUsd = 0;
 
     const addSector = (sector: string, usd: number) => {
       sectorMap.set(sector, (sectorMap.get(sector) ?? 0) + usd);
@@ -182,10 +237,13 @@ export class LookThroughExposureService {
 
       const constituents = catalog[sym];
       if (constituents && constituents.length > 0) {
+        const isLiveOverride = Boolean(etfConstituentsOverride?.[sym]);
+        let mappedPct = 0;
         for (const c of constituents) {
           const sliceUsd = (h.marketValue * c.weightPct) / 100;
           addSector(c.sector, sliceUsd);
           if (isAggregateRemainderBucket(c.symbol)) continue;
+          mappedPct += c.weightPct;
 
           const existing = issuerMap.get(c.symbol) ?? {
             symbol: c.symbol,
@@ -199,9 +257,35 @@ export class LookThroughExposureService {
           existing.sources.add(`${sym} (${c.weightPct}%)`);
           issuerMap.set(c.symbol, existing);
         }
+        const clampedMapped = Number(Math.min(100, mappedPct).toFixed(1));
+        const unmappedRem = Number(Math.max(0, 100 - clampedMapped).toFixed(1));
+        coveredPortfolioUsd += (h.marketValue * clampedMapped) / 100;
+        fundCoverage.push({
+          symbol: sym,
+          source: isLiveOverride ? "live_override" : "nport_reference",
+          asOfDate: isLiveOverride ? todayIso : NPORT_REFERENCE_AS_OF,
+          mappedWeightPct: clampedMapped,
+          unmappedRemainderPct: unmappedRem,
+        });
       } else {
         const sector = inferSectorFromHolding(sym, h.assetClass);
         addSector(sector, h.marketValue);
+        const isFundOrEtf =
+          /etf|fund|trust|index/i.test(h.name) &&
+          !clsLower.includes("fixed") &&
+          !clsLower.includes("inflation") &&
+          !clsLower.includes("commod");
+        if (isFundOrEtf) {
+          fundCoverage.push({
+            symbol: sym,
+            source: "unmapped_fund",
+            asOfDate: "n/a",
+            mappedWeightPct: 0,
+            unmappedRemainderPct: 100,
+          });
+        } else {
+          coveredPortfolioUsd += h.marketValue;
+        }
         const isSingleOrAsset =
           clsLower.includes("single") ||
           clsLower.includes("crypto") ||
@@ -337,6 +421,10 @@ export class LookThroughExposureService {
       Math.max(0, 100 - immediateCashPct - highVolDigitalPct).toFixed(1)
     );
 
+    const portfolioLookThroughCoveragePct = Number(
+      Math.min(100, (coveredPortfolioUsd / totalPortfolioUsd) * 100).toFixed(1)
+    );
+
     return {
       investorName: profile.displayName,
       totalPortfolioUsd,
@@ -356,8 +444,10 @@ export class LookThroughExposureService {
         liquidEtfAndTreasuryPct,
         highVolDigitalPct,
       },
+      fundCoverage,
+      portfolioLookThroughCoveragePct,
       methodologyNote:
-        "ETF constituent look-through uses reference Form N-PORT weights (overridable with live fund filings via etf_constituents_override).",
+        `Look-through maps ${portfolioLookThroughCoveragePct}% of total portfolio dollars to explicit underlying issuers/cash; remaining ETF/mutual-fund tails are disclosed in fundCoverage with exact source and as-of date.`,
     };
   }
 }
