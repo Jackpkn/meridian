@@ -1,0 +1,46 @@
+{
+  "investorId": "inv_david_chen",
+  "slug": "david-chen",
+  "displayName": "David Chen",
+  "mandate": "Capital Preservation, Treasuries & Real-Asset Income",
+  "jurisdiction": "US",
+  "baseCurrency": "USD",
+  "asOf": "2026-11-27",
+  "riskProfile": "Conservative",
+  "horizon": "Preservation (5+ years)",
+  "income": {
+    "monthlyNetIncome": 14500,
+    "sources": [
+      { "label": "Portfolio Coupons & Dividends", "monthlyAmount": 11500, "stability": "high" },
+      { "label": "Board Advisory", "monthlyAmount": 3000, "stability": "medium" }
+    ]
+  },
+  "outflows": {
+    "essentialLiving": 7400,
+    "debtAndMortgage": 0,
+    "householdAndEducation": 1800,
+    "recurringSubscriptions": 420,
+    "plannedGoalSavings": 1500
+  },
+  "liabilities": [],
+  "portfolio": {
+    "totalValue": 3450000,
+    "liquidCash": 260000,
+    "holdings": [
+      { "symbol": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "assetClass": "Fixed Income", "marketValue": 980000, "weightPct": 28.4 },
+      { "symbol": "SCHP", "name": "Schwab U.S. TIPS ETF", "assetClass": "Inflation-Linked", "marketValue": 620000, "weightPct": 18.0 },
+      { "symbol": "SCHD", "name": "Schwab U.S. Dividend Equity ETF", "assetClass": "US Equity", "marketValue": 780000, "weightPct": 22.6 },
+      { "symbol": "GLD", "name": "SPDR Gold Shares", "assetClass": "Commodities", "marketValue": 430000, "weightPct": 12.5 },
+      { "symbol": "VTEB", "name": "Vanguard Tax-Exempt Bond ETF", "assetClass": "Fixed Income", "marketValue": 380000, "weightPct": 11.0 },
+      { "symbol": "CASH", "name": "Treasury Money Market", "assetClass": "Cash", "marketValue": 260000, "weightPct": 7.5 }
+    ]
+  },
+  "constraints": {
+    "minEmergencyRunwayMonths": 18,
+    "maxSingleStockPct": 5,
+    "maxCommoditiesPct": 15,
+    "maxCryptoPct": 0,
+    "exclusions": ["crypto", "high_yield_junk", "options", "leverage"]
+  },
+  "nextReviewTrigger": "10Y US Real Yield moves > 35 bps in 30 days or GLD drops > 6%"
+}

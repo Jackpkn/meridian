@@ -1,0 +1,49 @@
+{
+  "investorId": "inv_elena_vance",
+  "slug": "elena-vance",
+  "displayName": "Elena Vance",
+  "mandate": "Equities, Semiconductors, Gold & Digital Assets",
+  "jurisdiction": "US",
+  "baseCurrency": "USD",
+  "asOf": "2026-11-27",
+  "riskProfile": "Growth / Tactical",
+  "horizon": "Medium-Term (2-5 years)",
+  "income": {
+    "monthlyNetIncome": 19200,
+    "sources": [
+      { "label": "Staff Engineer Salary (Net)", "monthlyAmount": 16200, "stability": "high" },
+      { "label": "Quarterly RSU Vesting (Amortized)", "monthlyAmount": 3000, "stability": "medium" }
+    ]
+  },
+  "outflows": {
+    "essentialLiving": 4900,
+    "debtAndMortgage": 1100,
+    "householdAndEducation": 800,
+    "recurringSubscriptions": 360,
+    "plannedGoalSavings": 3500
+  },
+  "liabilities": [
+    { "name": "Refinanced Student Loan", "balance": 42000, "aprPct": 4.4, "monthlyPayment": 1100 }
+  ],
+  "portfolio": {
+    "totalValue": 860000,
+    "liquidCash": 62000,
+    "holdings": [
+      { "symbol": "QQQM", "name": "Invesco NASDAQ 100 ETF", "assetClass": "US Equity", "marketValue": 240000, "weightPct": 27.9 },
+      { "symbol": "NVDA", "name": "NVIDIA Corp", "assetClass": "Single Stock", "marketValue": 215000, "weightPct": 25.0 },
+      { "symbol": "BTC", "name": "Bitcoin Spot", "assetClass": "Digital Assets", "marketValue": 118000, "weightPct": 13.7 },
+      { "symbol": "ETH", "name": "Ethereum Spot", "assetClass": "Digital Assets", "marketValue": 45000, "weightPct": 5.2 },
+      { "symbol": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "assetClass": "Fixed Income", "marketValue": 110000, "weightPct": 12.8 },
+      { "symbol": "IAU", "name": "iShares Gold Trust", "assetClass": "Commodities", "marketValue": 70000, "weightPct": 8.1 },
+      { "symbol": "CASH", "name": "High-Yield Cash Reserve", "assetClass": "Cash", "marketValue": 62000, "weightPct": 7.2 }
+    ]
+  },
+  "constraints": {
+    "minEmergencyRunwayMonths": 6,
+    "maxSingleStockPct": 25,
+    "maxCommoditiesPct": 15,
+    "maxCryptoPct": 20,
+    "exclusions": ["margin_borrowing", "illiquid_altcoins", "tobacco"]
+  },
+  "nextReviewTrigger": "NVDA exceeds 25% weight or Gold (IAU) moves > 5% in 5 sessions"
+}
