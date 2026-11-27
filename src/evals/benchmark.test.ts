@@ -548,4 +548,68 @@ describe("Meridian Institutional Trust & Accuracy Benchmark Suite", () => {
       expect(incomeStop?.breachesRunwayFloor).toBe(true);
     });
   });
+
+  describe("7. 5-Gate Sequential Decision Engine & Constrained Risk-Budget Position Sizing", () => {
+    const engine = new DecisionScoringService(new SuitabilityService());
+    const david = loadRealInvestorProfile("david-chen");
+    const elena = loadRealInvestorProfile("elena-vance");
+
+    it("blocks actionable Buy when Gate 1 (Data Quality) fails even on a 92/100 research score", () => {
+      const card = engine.evaluate({
+        profile: david,
+        symbol: "GLD",
+        assetClass: "Commodities",
+        proposedAmountUsd: 25000,
+        factorScores: { fundamentals: 90, valuation: 92, quality: 94 },
+        dataQualityWarnings: ["STALE_FILING: Filing is 512 days old"],
+      });
+
+      expect(card.gates).toHaveLength(5);
+      expect(card.gates[0].status).toBe("fail");
+      expect(card.finalDecision).toBe("No Action");
+      expect(card.positionSizing.maxSafeAmountUsd).toBe(0);
+      expect(card.positionSizing.entryStrategy).toBe("do_not_enter");
+    });
+
+    it("flags Gate 5 expensive valuation as Hold/Monitor and recommends staged tranches on high-volatility entries", () => {
+      const expensive = engine.evaluate({
+        profile: david,
+        symbol: "GLD",
+        assetClass: "Commodities",
+        proposedAmountUsd: 30000,
+        factorScores: { fundamentals: 90, quality: 92, valuation: 35, risk_adjusted: 80 },
+      });
+      expect(expensive.gates[4].status).toBe("caution");
+      expect(expensive.finalDecision).toBe("Hold / Monitor");
+
+      const volatile = engine.evaluate({
+        profile: david,
+        symbol: "GLD",
+        assetClass: "Commodities",
+        proposedAmountUsd: 35000,
+        estimatedDownsideLossPct: 28,
+        factorScores: { fundamentals: 82, valuation: 78, quality: 85, momentum: 45 },
+      });
+      expect(volatile.finalDecision).toBe("Consider");
+      expect(volatile.positionSizing.entryStrategy).toBe("staged_tranches");
+      expect(volatile.positionSizing.recommendedTranches).toBe(3);
+      expect(volatile.positionSizing.maxSafeAmountUsd).toBeLessThanOrEqual(
+        volatile.positionSizing.cashRunwayHeadroomUsd
+      );
+    });
+
+    it("blocks Gate 4 via hidden ETF look-through overlap for Elena Vance on NVDA", () => {
+      const card = engine.evaluate({
+        profile: elena,
+        symbol: "NVDA",
+        assetClass: "Single Stock",
+        proposedAmountUsd: 10000,
+        factorScores: { fundamentals: 95, valuation: 70, quality: 96, momentum: 80 },
+      });
+      expect(card.gates[3].status).toBe("fail");
+      expect(card.projectedLookThroughWeightPct).toBeGreaterThan(28);
+      expect(card.finalDecision).toBe("No Action");
+      expect(card.positionSizing.maxSafeAmountUsd).toBe(0);
+    });
+  });
 });

@@ -3,6 +3,7 @@
 import React from "react";
 import { useWorkspace } from "@/components/layout/app-shell";
 import { InvestorCard } from "@/components/investors/investor-card";
+import { OpportunityMonitorPanel } from "@/components/investors/opportunity-monitor-panel";
 
 export default function InvestorsPage() {
   const { investors, runtimeProvider, isLoading } = useWorkspace();
@@ -34,16 +35,19 @@ export default function InvestorsPage() {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {investors.map((inv) => (
-              <InvestorCard
-                key={inv.profile.investorId}
-                profile={inv.profile}
-                cashFlow={inv.cashFlow}
-                primaryThread={inv.threads[0]}
-              />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {investors.map((inv) => (
+                <InvestorCard
+                  key={inv.profile.investorId}
+                  profile={inv.profile}
+                  cashFlow={inv.cashFlow}
+                  primaryThread={inv.threads[0]}
+                />
+              ))}
+            </div>
+            <OpportunityMonitorPanel />
+          </>
         )}
       </div>
     </div>
