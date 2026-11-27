@@ -113,7 +113,7 @@ export function WorkTraceDropdown({
           ))}
         {!isLive && countParts.length > 0 && (
           <span className="ml-1 text-xs text-muted-ink/75 truncate">
-            {countParts.join(" · ")}
+            · {countParts.join(" · ")}
           </span>
         )}
       </button>

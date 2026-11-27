@@ -78,6 +78,7 @@ export interface CriticReviewPort {
     userPrompt: string;
     draftAnswer: string;
     profile: InvestorProfile;
+    verifiedFacts: Array<{ claim: string; source: string }>;
     unverifiedClaims: string[];
     dataWarnings: string[];
     signal?: AbortSignal;

@@ -365,6 +365,10 @@ export class WealthOrchestratorService {
           userPrompt: prompt,
           draftAnswer: finalText,
           profile: context.profile,
+          verifiedFacts: baseVerification.verifiedMatches.map((m) => ({
+            claim: m.rawText,
+            source: m.matchedTool,
+          })),
           unverifiedClaims: baseVerification.unverifiedClaims.map((u) => u.rawText),
           dataWarnings: baseVerification.dataQualityWarnings,
           signal,

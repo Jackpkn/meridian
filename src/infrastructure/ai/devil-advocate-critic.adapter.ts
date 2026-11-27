@@ -44,6 +44,7 @@ export class DevilAdvocateCriticAdapter {
     userPrompt: string;
     draftAnswer: string;
     profile: InvestorProfile;
+    verifiedFacts: Array<{ claim: string; source: string }>;
     unverifiedClaims: string[];
     dataWarnings: string[];
     signal?: AbortSignal;
@@ -51,12 +52,22 @@ export class DevilAdvocateCriticAdapter {
     if (process.env.MERIDIAN_ENABLE_CRITIC === "false") return null;
     if (params.draftAnswer.trim().length < 300) return null;
 
+    const groundedSummary =
+      params.verifiedFacts.length > 0
+        ? params.verifiedFacts
+            .slice(0, 20)
+            .map((f) => `${f.claim} (${f.source})`)
+            .join(", ")
+        : "None";
+
     const prompt = [
       "You are an independent Risk Committee Devil's Advocate auditing an AI wealth manager's draft response.",
-      "Your ONLY job is to stress-test the draft for blind spots, correlation-vs-causation leaps, ignored residuals, or investor-constraint risks.",
+      "CRITICAL GROUNDING RULE: All figures listed under 'Tool-Verified Live Facts' were deterministically matched against live 2026 market/FRED/SEC EDGAR APIs or investor records. Treat them as authoritative ground truth — NEVER contradict live tool data using older pretraining memory.",
+      "Focus strictly on stress-testing thesis assumptions, correlation-vs-causation leaps, ignored residuals, opportunity costs, investor-constraint risks, and any genuinely unverified claims.",
       "Return strictly valid JSON: { \"verdict\": \"sound\"|\"caution\"|\"overstated\", \"bearCase\": \"1-2 sentences strongest counter-argument\", \"blindSpots\": [\"short bullet\"], \"invalidationTrigger\": \"exact measurable trigger that proves this view wrong\", \"constraintCheckPassed\": true|false }.",
       "",
       `Investor: ${params.profile.displayName} | Risk: ${params.profile.riskProfile} | Exclusions: ${params.profile.constraints.exclusions.join(", ") || "None"} | Caps: Stock ${params.profile.constraints.maxSingleStockPct}%, Commodities ${params.profile.constraints.maxCommoditiesPct}%, Crypto ${params.profile.constraints.maxCryptoPct}%`,
+      `Tool-Verified Live Facts (authoritative): ${groundedSummary}`,
       `Unverified numbers flagged: ${params.unverifiedClaims.join(", ") || "None"}`,
       `Data quality warnings: ${params.dataWarnings.join(" | ") || "None"}`,
       `User Question: ${params.userPrompt.slice(0, 400)}`,

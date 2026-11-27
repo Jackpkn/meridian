@@ -15,7 +15,7 @@ interface PoolNumber {
 
 const URL_REGEX = /https?:\/\/[^\s)\]>,"'`]+/g;
 const CURRENCY_REGEX =
-  /(?<!\w)[+-]?\$(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b|([TBMKtbmk])(?![\w-]))?/gi;
+  /(?<!\w)([+-]?)\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s+(trillion|billion|million|thousand)\b|([TBMKtbmk])(?![\w-]))?/gi;
 const PERCENT_REGEX = /(?<!\w)([+-]?\d+(?:\.\d+)?)%/g;
 const BPS_REGEX = /(?<!\w)([+-]?\d+(?:\.\d+)?)\s*(?:bps|basis\s+points?)\b/gi;
 
@@ -26,6 +26,35 @@ function scaleSuffix(suffix?: string): number {
   if (s === "m" || s === "million") return 1e6;
   if (s === "k" || s === "thousand") return 1e3;
   return 1;
+}
+
+function parseCurrencyMatch(m: RegExpMatchArray): number {
+  const sign = m[1] === "-" ? -1 : 1;
+  const whole = m[2].replace(/,/g, "");
+  const dec = m[3] ? `.${m[3]}` : "";
+  const scale = scaleSuffix(m[4] || m[5]);
+  return sign * Number(`${whole}${dec}`) * scale;
+}
+
+function harvestNumbersFromText(
+  text: string | undefined,
+  toolName: string,
+  fieldPath: string,
+  pool: PoolNumber[]
+): void {
+  if (!text) return;
+  for (const m of text.matchAll(CURRENCY_REGEX)) {
+    const n = parseCurrencyMatch(m);
+    if (Number.isFinite(n)) pool.push({ value: n, toolName, fieldPath });
+  }
+  for (const m of text.matchAll(PERCENT_REGEX)) {
+    const n = Number(m[1]);
+    if (Number.isFinite(n)) pool.push({ value: n, toolName, fieldPath });
+  }
+  for (const m of text.matchAll(BPS_REGEX)) {
+    const n = Number(m[1]);
+    if (Number.isFinite(n)) pool.push({ value: n, toolName, fieldPath });
+  }
 }
 
 function normalizeUrl(raw: string): string {
@@ -69,20 +98,41 @@ function collectGroundTruth(
   }
 }
 
+/**
+ * Finds the mathematically closest match in the verified pool rather than the first fuzzy hit:
+ * ranks by relative distance first, then exact sign agreement, then live tool provenance.
+ */
 function matchesPool(
   candidate: number,
   pool: PoolNumber[]
 ): PoolNumber | null {
   const absCand = Math.abs(candidate);
+  let bestEntry: PoolNumber | null = null;
+  let bestScore = Infinity;
+
   for (const entry of pool) {
     const absEntry = Math.abs(entry.value);
     const diff = Math.abs(absCand - absEntry);
-    const relTol = Math.max(0.11, absEntry * 0.02); // 2.0% rounding tolerance (e.g. $215.94B vs $216B or -10.98% vs -11.0%)
-    if (diff <= relTol) {
-      return entry;
+    const relTol = Math.max(0.08, absEntry * 0.015);
+    if (diff > relTol) continue;
+
+    const relErr = diff / Math.max(1, absEntry);
+    const signPenalty =
+      candidate !== 0 && entry.value !== 0 && Math.sign(candidate) !== Math.sign(entry.value)
+        ? 0.05
+        : 0;
+    const provenanceTieBreaker =
+      entry.toolName === "investor_profile" || entry.toolName === "investor_policy"
+        ? 0.002
+        : 0;
+    const score = relErr + signPenalty + provenanceTieBreaker;
+
+    if (score < bestScore) {
+      bestScore = score;
+      bestEntry = entry;
     }
   }
-  return null;
+  return bestEntry;
 }
 
 /**
@@ -103,13 +153,43 @@ export class OutputVerificationService {
     const pool: PoolNumber[] = [];
     const allowedUrls = new Set<string>();
 
-    // 1. Seed grounding pool with investor's authoritative structured profile & cash flow
+    // 1. Seed grounding pool with investor's authoritative structured profile, cash flow & policy files
     collectGroundTruth(
       { profile: params.investorContext.profile, cashFlow: params.investorContext.cashFlow },
       "investor_profile",
       "investor",
       pool,
       allowedUrls
+    );
+    harvestNumbersFromText(
+      params.investorContext.profile.nextReviewTrigger,
+      "investor_policy",
+      "nextReviewTrigger",
+      pool
+    );
+    harvestNumbersFromText(
+      params.investorContext.investorProfileMarkdown,
+      "investor_policy",
+      "investor_profile.md",
+      pool
+    );
+    harvestNumbersFromText(
+      params.investorContext.goalsMarkdown,
+      "investor_policy",
+      "goals.md",
+      pool
+    );
+    harvestNumbersFromText(
+      params.investorContext.preferencesMarkdown,
+      "investor_policy",
+      "preferences.md",
+      pool
+    );
+    harvestNumbersFromText(
+      params.investorContext.skillsMarkdown,
+      "investor_policy",
+      "skills.md",
+      pool
     );
 
     // 2. Seed with every numeric value & URL returned by live tools executed in this turn
@@ -118,14 +198,7 @@ export class OutputVerificationService {
     }
 
     // 3. Seed with numbers the user explicitly asked about in the prompt (e.g. "$50,000", "8%")
-    for (const m of params.userPrompt.matchAll(CURRENCY_REGEX)) {
-      const n = Number(m[1].replace(/,/g, "")) * scaleSuffix(m[2] || m[3]);
-      if (Number.isFinite(n)) pool.push({ value: n, toolName: "user_prompt", fieldPath: "prompt" });
-    }
-    for (const m of params.userPrompt.matchAll(PERCENT_REGEX)) {
-      const n = Number(m[1]);
-      if (Number.isFinite(n)) pool.push({ value: n, toolName: "user_prompt", fieldPath: "prompt" });
-    }
+    harvestNumbersFromText(params.userPrompt, "user_prompt", "prompt", pool);
 
     // 4. Extract & verify every financial claim from the final assistant response
     const verifiedMatches: VerifiedClaimMatch[] = [];
@@ -164,9 +237,7 @@ export class OutputVerificationService {
     };
 
     for (const m of params.responseText.matchAll(CURRENCY_REGEX)) {
-      const rawNum = Number(m[1].replace(/,/g, ""));
-      const signed = m[0].startsWith("-") ? -rawNum : rawNum;
-      checkNumeric(m[0].trim(), signed * scaleSuffix(m[2] || m[3]), "currency");
+      checkNumeric(m[0].trim(), parseCurrencyMatch(m), "currency");
     }
 
     for (const m of params.responseText.matchAll(PERCENT_REGEX)) {

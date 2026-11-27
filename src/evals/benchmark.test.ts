@@ -20,14 +20,19 @@ function loadRealInvestorProfile(slug: "david-chen" | "elena-vance"): InvestorPr
 
 function makeInvestorContext(profile: InvestorProfile): InvestorContext {
   const suitability = new SuitabilityService();
+  const baseDir = path.resolve(process.cwd(), "investors", profile.slug);
+  const readOptional = (file: string) => {
+    const fp = path.join(baseDir, file);
+    return fs.existsSync(fp) ? fs.readFileSync(fp, "utf-8") : "";
+  };
   return {
     profile,
     cashFlow: suitability.computeCashFlow(profile),
     globalRules: "",
-    investorProfileMarkdown: "",
-    skillsMarkdown: "",
-    preferencesMarkdown: "",
-    goalsMarkdown: "",
+    investorProfileMarkdown: readOptional("investor_profile.md"),
+    skillsMarkdown: readOptional("skills.md"),
+    preferencesMarkdown: readOptional("preferences.md"),
+    goalsMarkdown: readOptional("goals.md"),
     livingMemoryMarkdown: "",
     periodLogMarkdown: "",
     sessionNotesMarkdown: "",
@@ -147,6 +152,37 @@ describe("Meridian Institutional Trust & Accuracy Benchmark Suite", () => {
       expect(flaggedTexts).toContain("-$92,500");
       expect(flaggedTexts).toContain("+88 bps");
       expect(receipt.unverifiedClaims.some((u) => u.kind === "url")).toBe(true);
+    });
+
+    it("attributes exact-distance provenance to live tools, recognizes policy figures from .md files, ignores trailing commas, and still catches unfetched drawdowns", () => {
+      const answer = [
+        "Gold (GLD) fell -10.98%, tripping your 6% review trigger (and 35 bps real yield trigger).",
+        "Your $120,000 annual distribution and 10% total drawdown limit remain protected.",
+        "Unlike NVDA's -43% drawdown, your cap headroom is $430,000, well within policy.",
+      ].join(" ");
+
+      const receipt = verifier.verify({
+        responseText: answer,
+        userPrompt: "Check gold impact",
+        investorContext: davidCtx,
+        toolOutputs: liveToolOutputs,
+      });
+
+      // -10.98% MUST attribute to exact match in fetch_market_price_window, NOT investor_profile (11.0%)
+      const gldMatch = receipt.verifiedMatches.find((m) => m.rawText === "-10.98%");
+      expect(gldMatch?.matchedTool).toBe("fetch_market_price_window");
+
+      // Policy numbers from goals.md / preferences.md / nextReviewTrigger are verified cleanly
+      const verifiedTexts = receipt.verifiedMatches.map((m) => m.rawText);
+      expect(verifiedTexts).toContain("$120,000");
+      expect(verifiedTexts).toContain("6%");
+      expect(verifiedTexts).toContain("35 bps");
+      expect(verifiedTexts).toContain("10%");
+      // Trailing comma after $430,000, must NOT be captured
+      expect(verifiedTexts).toContain("$430,000");
+
+      // Genuinely unfetched -43% drawdown MUST still be flagged!
+      expect(receipt.unverifiedClaims.map((u) => u.rawText)).toEqual(["-43%"]);
     });
   });
 
