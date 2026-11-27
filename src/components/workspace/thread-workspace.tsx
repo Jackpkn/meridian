@@ -275,8 +275,9 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
     (a) => a.state === "pending"
   );
   const starterPrompts = [
-    `Why did Gold fall recently? Verify live prices, check direct & indirect cross-asset drivers, isolate unexplained residuals, and assess impact on ${profile.displayName}.`,
-    `Evaluate adding $50,000 of BTC for ${profile.displayName} against exclusions, caps, and emergency runway.`,
+    `Why did Gold fall recently? Filter primary sources vs. retail noise, verify live prices & FRED macro data, run factor attribution, and assess impact on ${profile.displayName}.`,
+    `Screen the investment universe for ${profile.displayName} and evaluate buying $15,000 of GLD vs. Cash/SGOV or broad ETFs. Check ETF look-through coverage too.`,
+    `Evaluate adding $50,000 of BTC for ${profile.displayName} against hard exclusions, concentration caps, and emergency runway.`,
   ];
 
   return (
@@ -325,7 +326,7 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
         {/* Timeline */}
         <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           <div className="mx-auto max-w-3xl space-y-4">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {starterPrompts.map((p) => (
                 <button
                   key={p}

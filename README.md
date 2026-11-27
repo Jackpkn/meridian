@@ -1,5 +1,10 @@
 # Meridian — Institutional Financial Intelligence & AI Wealth Manager
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Cloud%20Run-1f6f54?style=flat-square)](https://meridian-1038292365002.asia-south1.run.app)
+[![CI & 30 Agent Evals](https://github.com/Jackpkn/meridian/actions/workflows/ci.yml/badge.svg)](https://github.com/Jackpkn/meridian/actions/workflows/ci.yml)
+
+**Live Demo:** https://meridian-1038292365002.asia-south1.run.app
+
 **Meridian** is a standalone, SOLID-architected multi-investor AI wealth management and financial intelligence platform powered by **Google Gemini 4** (`@google/genai` on Vertex AI with `GEMINI_API_KEY` & optional Claude failover).
 
 Unlike generic finance chatbots that summarize clickbait headlines or hallucinate portfolio numbers, Meridian enforces **mathematical proof over articles**, **6-stage deterministic noise removal**, **strict per-investor isolation**, **a 5-gate sequential recommendation & Layer 9 tax/cost engine**, **official Gemini API Human-in-the-Loop pause/resume**, and **post-generation numerical grounding + Devil's Advocate verification** on every response.

@@ -137,6 +137,18 @@ export async function DELETE(
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
 
+  const PROTECTED_DEMO_IDS = new Set(["inv_david_chen", "inv_elena_vance"]);
+  if (PROTECTED_DEMO_IDS.has(profile.investorId)) {
+    return NextResponse.json(
+      {
+        error: "PROTECTED_DEMO_PROFILE",
+        message:
+          "Seeded demo profiles (David Chen & Elena Vance) are protected from deletion. You can freely create, edit, sync, and delete your own custom investor profiles.",
+      },
+      { status: 403 }
+    );
+  }
+
   const threads = conversations.listThreads(profile.investorId);
   for (const t of threads) {
     conversations.deleteThread(t.id);
