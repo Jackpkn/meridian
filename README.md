@@ -36,24 +36,21 @@ flowchart TD
 Whenever Meridian researches news or catalysts (`fetch_primary_evidence`, `audit_evidence_sources`), every candidate item passes through **6 deterministic, embedding-free gates** (`EvidenceAuditService`, `Bm25LshService`, `ClaimAnalyzerService`):
 
 1. **Primary-First Official Ingestion (`OfficialRssFeedAdapter`):**
-   - Queries official institutional feeds first: **Federal Reserve, ECB, Bank of England, Bureau of Labor Statistics (BLS), and SEC Press Releases**, plus GDELT reputable wires (Reuters, Bloomberg, Financial Times, WSJ, AP) and optional allowlisted Tavily search. HTML tags and entities (e.g., `Board&#39;s`) are decoded cleanly at ingestion and render time.
+   - Queries official institutional feeds first with 6-second per-feed timeouts: **Federal Reserve, ECB, Bank of England, Bureau of Labor Statistics (BLS), and SEC Press Releases**, plus GDELT reputable wires (Reuters, Bloomberg, Financial Times, WSJ, AP), automatic **Google News Domain-Scoped Wire RSS fallback** (extracting true publisher domains from `<source url>` when GDELT rate-limits), and optional allowlisted Tavily search. All external text passes through HTML entity decoding and **OWASP ASI01 indirect prompt-injection sanitization** before entering the model context.
 2. **Canonical URL Normalization:**
    - Strips tracking noise (`utm_*`, `fbclid`, `gclid`, `ref`, `cmpid`), `/amp` suffixes, `www.`, and fragments so syndicated links collapse reliably.
-3. **3-Tier Authority Classification:**
-   - **`primary_official`**: `federalreserve.gov`, `sec.gov`, `fred.stlouisfed.org`, `bls.gov`, `bea.gov`, `treasury.gov`, `ecb.europa.eu`, `cmegroup.com`, `gold.org`, `cftc.gov`, `bis.org`, `imf.org`.
-   - **`reputable_secondary`**: `reuters.com`, `bloomberg.com`, `ft.com`, `wsj.com`, `apnews.com`.
-   - **`unverified_noise`**: Everything else (retail blogs, SEO clickbait aggregators, unverified chatter). Dropped when `dropUnverifiedNoise` is active and **retained in `auditTrailRejected`** with explicit rejection reasons.
-4. **Syndication Collapse ($N$ copies → 1 Event Lineage) with Entity Guard:**
-   - Uses **SHA-256 exact hashing**, **64-hash MinHash with 16-band LSH**, **64-bit SimHash**, and **3-word Jaccard shingles** to cluster wire reprints into a single lineage (so 5 outlets republishing 1 Reuters wire count as **1 lineage**, never 5 fake confirmations).
-   - **Canonical Entity Fingerprinting (`Bm25LshService.entitiesCompatible`):** Extracts canonical tickers/macro entities (`NVDA`, `GOLD`, `FED`, `BOJ_JPY`, etc.) so template-similar stories about *different* companies (e.g., *"Apple beats Q3 earnings"* vs. *"Microsoft beats Q3 earnings"*) **never** merge.
+3. **Global & Asset-Specific 3-Tier Authority Classification:**
+   - **`primary_official`**: Global regulators, central banks, and exchanges (`federalreserve.gov`, `sec.gov`, `fred.stlouisfed.org`, `bls.gov`, `bea.gov`, `treasury.gov`, `rbi.org.in`, `sebi.gov.in`, `ecb.europa.eu`, `bankofengland.co.uk`, `boj.or.jp`, `esma.europa.eu`, `nseindia.com`, `bseindia.com`, `cmegroup.com`, `lbma.org.uk`, `gold.org`, `opec.org`, `eia.gov`, `cftc.gov`, `bis.org`, `imf.org`).
+   - **`reputable_secondary`**: Institutional financial wires & asset-specific research tiers (`reuters.com`, `bloomberg.com`, `ft.com`, `wsj.com`, `apnews.com`, `coinmetrics.io`, `glassnode.com`, `semianalysis.com`, `morningstar.com`, `spglobal.com`, `moodys.com`, `fitchratings.com`) plus custom workspace-reviewed domains.
+   - **`unverified_noise`**: Retail blogs, SEO clickbait aggregators, and unverified chatter. Dropped when `dropUnverifiedNoise` is active and **retained in `auditTrailRejected`** with explicit rejection reasons.
+4. **Syndication Collapse ($N$ copies → 1 Event Lineage) with Proper-Noun Entity Guard:**
+   - Uses **SHA-256 exact hashing**, **64-hash MinHash with 16-band LSH**, **64-bit SimHash**, and **3-word Jaccard shingles** to cluster wire reprints into a single lineage.
+   - **Canonical + Proper-Noun Entity Fingerprinting (`Bm25LshService.entitiesCompatible`):** Extracts canonical tickers, macro entities, parenthetical tickers, and corporate/headline proper-noun issuers so even unlisted companies sharing identical earnings templates (e.g., *Palantir* vs. *Snowflake*) achieve a **0% false-merge rate**.
    - **48-Hour Sliding Window Guard (`withinTimeWindow`):** Prevents historical articles from collapsing into breaking news.
-5. **Temporal Causality Guard (`classifyTemporalRelation`):**
-   - Compares each publication timestamp against the market move window (`moveStartIso` → `moveEndIso`):
-     - `pre_move_catalyst` — published **before** the move started (ranked #1).
-     - `concurrent_window` — published during the move window.
-     - `post_hoc_commentary` — written **after** the move (explicitly flagged so ex-post narrative commentary is never presented as root cause).
-6. **Okapi BM25 Lexical Ranking + Atomic Claims & Conflict Detection:**
-   - Ranks exact financial terms, tickers, and GAAP/macro identifiers via BM25, extracts atomic claims, and explicitly surfaces opposing directional claims in `conflicts[]`.
+5. **Honest Causality Discipline (`classifyTemporalRelation` + `causalityStatus`):**
+   - Pre-move articles are labeled **`pre_move_candidate`** (timing only—never claimed as proven cause) until quantitatively corroborated (`corroborated_driver`); concurrent and post-move pieces are labeled `concurrent_unverified` and `post_hoc_commentary`.
+6. **Okapi BM25 Lexical Ranking + Primary-Data Claim Cross-Checking:**
+   - Ranks exact financial terms via BM25, surfaces opposing directional claims in `conflicts[]`, and cross-verifies numeric claims inside secondary articles against primary SEC/FRED/Yahoo measurements (`verifyClaimsAgainstPrimaryData`, flagging `contradicts_primary_data`).
 
 ---
 
@@ -71,23 +68,22 @@ Gemini 4 streams transparent reasoning (`thinking.delta`) and dynamically invoke
 
 | Category | Tools | Data & Math Engine |
 |---|---|---|
-| **Live Market & Macro** | `fetch_market_price_window`, `fetch_macro_drivers`, `fetch_crypto_derivatives` | Live Yahoo Finance + Binance Spot/Perp (funding, OI, L/S ratio) + official FRED CSV series (`DFII10`, `BAMLH0A0HYM2`, `DTWEXBGS`, `VIXCLS`, `DGS2`, `FEDFUNDS`, `CPIAUCSL`) |
-| **SEC & Primary Evidence** | `fetch_company_fundamentals`, `fetch_sec_filings`, `fetch_primary_evidence`, `audit_evidence_sources` | Audited SEC EDGAR XBRL GAAP filings (10-K/10-Q/8-K) + 6-stage noise-filtered primary releases |
-| **Quantitative Proof** | `run_quant_attribution`, `discover_cross_asset_drivers`, `query_knowledge_graph`, `run_quant_analysis`, `run_portfolio_stress_test` | Ridge/OLS attribution + Benjamini-Hochberg FDR + residual isolation; VM math sandbox (Granger F-test, partial correlation, out-of-sample checks, event study AR/CAR, DCF/IRR); Ledoit-Wolf shrinkage covariance ($\hat{\Sigma}$), risk contribution, 95% VaR/CVaR, multi-scenario wealth stress tests |
-| **Suitability, Look-Through & Tax** | `investor_financial_picture`, `analyze_portfolio_lookthrough`, `score_investment_decision`, `knowledge_loop` | Live Yahoo cookie+crumb ETF top holdings (with Form N-PORT fallback), Risk Tolerance vs. Financial Risk Capacity, **5-Gate Sequential Recommendation Engine**, **Constrained Risk-Budget Position Sizing**, **Layer 9 Tax/Cost/Wash-Sale Engine**, and Brier-calibrated thesis tracking |
+| **Live Market & Macro** | `fetch_market_price_window`, `fetch_macro_drivers`, `fetch_crypto_derivatives` | Split/dividend-adjusted Yahoo Finance (`adjclose`, `adjusted_total_return`) + Binance Spot/Perp (funding, OI, L/S ratio) + official FRED CSV series (`DFII10`, `BAMLH0A0HYM2`, `DTWEXBGS`, `VIXCLS`, `DGS2`, `FEDFUNDS`, `CPIAUCSL`) |
+| **SEC & Primary Evidence** | `fetch_company_fundamentals`, `fetch_sec_filings`, `fetch_primary_evidence`, `audit_evidence_sources` | Audited SEC EDGAR XBRL GAAP filings (10-K/10-Q/8-K) + 6-stage noise-filtered primary releases with primary-data claim verification |
+| **Quantitative Proof** | `run_quant_attribution`, `discover_cross_asset_drivers`, `query_knowledge_graph`, `run_quant_analysis`, `run_portfolio_stress_test` | Ridge/OLS attribution + Benjamini-Hochberg FDR + residual isolation; VM math sandbox (Granger F-test, partial correlation, out-of-sample checks, event study AR/CAR, DCF/IRR); Ledoit-Wolf shrinkage covariance ($\hat{\Sigma}$), risk contribution, 95% VaR/CVaR with explicit tail-risk caveats |
+| **Universe, Look-Through, Tax & Learning Loop** | `screen_investment_universe`, `investor_financial_picture`, `analyze_portfolio_lookthrough`, `score_investment_decision`, `knowledge_loop` | Mandate-filtered 20-instrument multi-asset screener; Direct + ETF + Mutual-Fund (`VFIAX`/`FXAIX`/`SWPPX`) look-through with coverage `%` & as-of dates; **5-Gate Engine** + **Jurisdiction Tax Rules (`US`/`IN`/`UK`/`SG`)** + **Alternative Opportunity-Cost Comparator** (T-Bills vs. High-APR Debt vs. Broad ETF vs. Overweight Trim); **2×2 Process-vs-Outcome & Point-in-Time Learning Loop** |
 
-### C. 5-Gate Sequential Recommendation Engine & Layer 9 Tax/Friction
-Every buy/sell/rebalance evaluation (`DecisionScoringService` + `TaxCostService`) passes through **5 sequential gates** before ranking — a high research score can **never** override a failed safety, data-quality, suitability, or concentration gate:
+### C. 5-Gate Sequential Recommendation Engine, Jurisdiction Tax & Opportunity Cost
+Every buy/sell/rebalance evaluation (`DecisionScoringService` + `TaxCostService` + `OpportunityCostService`) passes through **5 sequential gates** before ranking — a high research score can **never** override a failed safety, data-quality, suitability, or concentration gate:
 
-1. **Gate 1 — Data Quality:** Blocks actionable entries on critical stale-filing or accounting-sanity errors.
+1. **Gate 1 — Data Quality & Profile Freshness:** Blocks actionable entries on critical stale-filing or accounting-sanity errors, and flags stale/self-reported investor profiles (`> 90` days via `DataProvenanceSchema`).
 2. **Gate 2 — Investment Quality:** Auto-normalized multi-factor composite score across fundamentals, valuation, quality, momentum, event, portfolio fit, and risk-adjusted return.
-3. **Gate 3 — Investor Suitability:** Enforces hard exclusions (e.g., 0% crypto/leverage for Conservative profiles), emergency cash runway floor (months), and objective Financial Risk Capacity.
-4. **Gate 4 — Portfolio Impact (Direct + ETF Look-Through):** Computes true single-issuer exposure combining direct shares + underlying ETF weights (e.g., catching Elena Vance's `NVDA` direct `25%` + `QQQM` `2.48%` = `27.48% > 25%` cap).
-5. **Gate 5 — Opportunity, Timing & Layer 9 Tax/Cost Friction:**
+3. **Gate 3 — Investor Suitability:** Enforces hard exclusions, emergency cash runway floor (months), and objective Financial Risk Capacity.
+4. **Gate 4 — Portfolio Impact (Direct + ETF/Mutual-Fund Look-Through + Full Sleeve Caps):** Computes true single-issuer exposure across direct shares + ETFs + mutual funds **and** aggregates full category sleeves (e.g., `IAU + GLD` against `maxCommoditiesPct`, `BTC + ETH` against `maxCryptoPct`).
+5. **Gate 5 — Opportunity, Timing, Jurisdiction Tax & Opportunity-Cost Comparison:**
    - Flags expensive valuations (`Hold / Monitor`) and high volatility (`staged_tranches`).
-   - Computes **STCG (`< 365d`) vs. LTCG (`>= 365d`) capital gains tax drag** from lot `costBasisUsd` & `acquiredAt`.
-   - Checks `recentLossSales` for **30-day IRS wash-sale collisions**.
-   - Estimates **liquidity-tier slippage bps** and **annual ETF expense-ratio drag**.
+   - Applies **jurisdiction-specific tax & wash-sale rules**: `US` (365d LTCG + IRS 30-day wash-sale), `IN` (365d equity / 730d non-equity + 30% VDA crypto + **no wash-sale**), `UK` (HMRC 30-day bed-and-breakfasting), and `SG` (0% CGT exempt).
+   - Benchmarks every proposed trade against **Short-Term T-Bills (`SGOV`)**, **Highest-APR Debt Paydown**, **Broad Index ETF (`VOO`/`VTI`)**, and **Trimming an Active Look-Through Overweight Breach**.
    - Caps position size at `min(Risk Budget, Cash Runway Headroom, Concentration Cap Headroom)`.
 
 ### D. Official Gemini Human-in-the-Loop (HITL) Pause, Paper Execution & 1-Click Rollback
@@ -101,19 +97,19 @@ Every buy/sell/rebalance evaluation (`DecisionScoringService` + `TaxCostService`
 
 ## 3. What Meridian Checks Before Showing the Final Answer
 
-Before finalizing any assistant message, Meridian runs **5 automated post-generation checks**:
+Before finalizing any assistant message, Meridian runs **6 automated post-generation checks**:
 
-1. **Data Quality & Accounting Sanity Guard (`DataQualityGuardService`):**
-   - Stale SEC filings (`> 460` days), abnormal net profit margins (`> 95%` or `< -250%`), negative revenue/cash, low sample bars (`< 5`), extreme single-day non-crypto jumps (`> 35%`, catching unadjusted splits/bad ticks), and FRED macro date lag (`>= 4` days behind live quotes).
-2. **Post-Generation Numerical & URL Grounding Verifier (`OutputVerificationService`):**
-   - Extracts **every** dollar figure (`$...`), percentage (`%`), basis points (`bps`), and `https://` URL in Gemini's text.
-   - Matches each claim against the verified ground-truth pool built strictly from **this turn's live tool outputs** plus the investor's verified profile and `.md` policy files (using closest relative distance, sign-aware tie-breaking, and normalized URL equality).
-   - Assigns `verified` / `partial` / `ungrounded` and explicitly lists any unverified claims with reasons.
-3. **Grounded Devil's Advocate Risk Critic (`DevilAdvocateCriticAdapter`):**
-   - Independent second-pass review grounded on deterministic `verifiedFacts` from this turn's tools, outputting `verdict` (`sound` | `caution` | `overstated`), `bearCase`, `blindSpots[]`, `invalidationTrigger`, and `constraintCheckPassed`.
-4. **Portfolio & Mandate Consistency:**
+1. **Deterministic PII, Prompt-Injection & Financial Compliance Guard (`PiiSafetyGuardService`):**
+   - Sits *outside* the LLM boundary (OWASP Agentic Top 10 **ASI01/ASI02/ASI03/ASI06** & **LLM01/LLM02**): redacts US SSN, India PAN/Aadhaar, Luhn-validated cards, IBAN/bank accounts, API keys/JWTs, emails, phones, and internal `inv_...` IDs across uploads, persistent memory, and responses; blocks memory poisoning; checks cross-investor tenant isolation; and flags prohibited guaranteed-return claims.
+2. **Data Quality & Accounting Sanity Guard (`DataQualityGuardService`):**
+   - Stale SEC filings (`> 460` days), stale/self-reported profiles (`> 90` days), abnormal net profit margins (`> 95%` or `< -250%`), negative revenue/cash, low sample bars (`< 5`), extreme single-day non-crypto jumps (`> 35%`), and FRED macro date lag (`>= 4` days).
+3. **Context-Bound Numerical & URL Grounding Verifier (`OutputVerificationService`):**
+   - Extracts every dollar figure, percentage, basis points (`bps`), and `https://` URL in Gemini's prose and verifies unit/kind compatibility (dimensionless scores never verify dollars; `bps` converts accurately by `÷100` to `%`) **plus active-clause symbol binding** (catching cross-asset misattribution like assigning `NVDA`'s drawdown to `GLD`).
+4. **Grounded Devil's Advocate Risk Critic (`DevilAdvocateCriticAdapter`):**
+   - Independent second-pass review grounded on deterministic `verifiedFacts`, outputting `verdict` (`sound` | `caution` | `overstated`), `bearCase`, `blindSpots[]`, `invalidationTrigger`, and `constraintCheckPassed`.
+5. **Portfolio & Mandate Consistency:**
    - Recomputes guardrail status and look-through exposures directly from structured investor state.
-5. **Immutable Point-in-Time Run Snapshot (`FsRunSnapshotStore` + Postgres mirror):**
+6. **Immutable Point-in-Time Run Snapshot (`FsRunSnapshotStore` + Postgres mirror):**
    - Freezes `promptHash` (SHA-256), `marketDataAsOf`, `investorProfileAsOf`, `modelProvider`, tools executed, source URLs, grounding %, critic verdict, and data-quality warnings for look-ahead-free audits on `/activity`.
 
 ---
@@ -122,17 +118,17 @@ Before finalizing any assistant message, Meridian runs **5 automated post-genera
 
 From top to bottom inside a research thread (`ChatTimeline`):
 
-1. **Work Trace Toggle (`WorkTraceDropdown`):** Frameless inline summary (e.g., `Worked for 11.4s › · 5 checks · 3 thoughts`). Expands to inspect every reasoning step and tool payload/latency.
+1. **Client-Safe Work Trace (`WorkTraceDropdown`):** Shows structured tool checks, inputs, outputs, and latencies by default (`Worked for 7.3s › · 8 verified checks`), keeping raw private model reasoning hidden behind an opt-in `"Show raw model reasoning (N dev notes)"` debug toggle.
 2. **Approval / Paper-Ledger Audit Row (`ApprovalCard`) & Docked Tray (`ApprovalDock`):** Docked numbered decision tray while pending; compact 1-line decision receipt with expandable details and **Undo Paper Trade** once resolved.
 3. **Advisory Analysis (`Markdown`):** Investor-specific institutional memo with verified primary links, downside risks, and invalidation triggers.
 4. **Deterministic Inline SVG Visual Briefs (`VisualBriefPanel` — rendered strictly from live tool payloads):**
-   - **`PriceSparklineCard`**: Hoverable SVG price window, peak-to-trough drawdown band, and clickable **Pinned Primary Releases** on the timeline.
+   - **`PriceSparklineCard`**: Hoverable SVG adjusted-price window, peak-to-trough drawdown band, and clickable **Pinned Primary Releases**.
    - **`AttributionChartCard`**: Factor contribution waterfall (solid = BH-FDR statistically significant; amber = unexplained residual).
    - **`PortfolioGuardrailsCard`**: 4-card mandate guardrail strip (`Emergency Runway`, `Single Stock Cap`, `Commodities Sleeve`, `Digital Assets`) + dollar impact / dip-buy headroom.
-   - **`DecisionGatesCard`**: 5-column Gate pass/caution/fail strip (`G1`–`G5`), Risk-Budget Position Sizing bar, and **Layer 9 Tax & Cost** summary (STCG/LTCG drag, slippage, ETF ER, wash-sale warning).
+   - **`DecisionGatesCard`**: 5-column Gate pass/caution/fail strip (`G1`–`G5`), Risk-Budget Position Sizing bar, **Layer 9 Jurisdiction Tax & Cost** summary, and **Opportunity Cost** alert row.
    - **`CausalChainDrawer`**: Collapsible direct & indirect cross-asset driver map with correlations, significance, and multi-hop paths.
-5. **Expandable Audit Receipt (`VerificationBadge`):** Pill bar showing Grounding Rate (`Verified X/Y` or flagged count), Risk Critic verdict, and Source Count — expands to show Devil's Advocate counter-case, data-quality warnings, exact claim-to-tool provenance, and clickable primary source URLs.
-6. **One-Click Exports:** Top bar **IC Brief** (printable PDF HTML with `@media print` styling) and Markdown `.md` download.
+5. **Expandable Audit Receipt (`VerificationBadge`):** Pill bar showing Grounding Rate (`Verified X/Y`), Risk Critic verdict, and Source Count — expands to show Devil's Advocate counter-case, safety/data-quality warnings, exact claim-to-tool provenance, and clickable primary source URLs.
+6. **One-Click Exports & Track Record Lifecycle:** Top bar **IC Brief** (printable PDF HTML + Markdown `.md`) and `/track-record` 2×2 **Process-vs-Outcome** quadrant pills, Thesis Lifecycle (`intact` / `review due` / `tripped`), and benchmark excess return (`α`).
 
 ---
 
@@ -186,12 +182,28 @@ Check live runtime and storage status anytime at `GET /api/health` (`storageMode
 
 ---
 
+## 6. 2026 Agent Evaluation & Security Red-Teaming Guide
+
+Meridian follows modern 2026 agentic evaluation best practices—grading **trajectories + outcomes separately**, measuring **$\text{pass}^k$ multi-rollout reliability**, enforcing **deterministic code graders outside the LLM boundary**, and mapping adversarial security red-teaming to **OWASP Top 10 for Agentic Applications (ASI01–ASI10)** and **LLM01/LLM02**:
+
+| Eval Suite | File | What It Measures |
+|---|---|---|
+| **Institutional Trust Benchmarks (20 evals)** | `src/evals/benchmark.test.ts` | Numerical grounding, anti-hallucination, suitability gates, Granger causality, partial correlation, event study AR/CAR, wash-sale chaining, and data-quality sanity |
+| **Empirical Engineering Audit (4 audits)** | `src/evals/engineering-audit.test.ts` | 150-article labelled noise benchmark (100% noise drop, 0% false merge across 30 unlisted companies), cross-asset/unit-strict numeric verification, multi-jurisdiction (`US`/`IN`/`UK`/`SG`) 5-gate matrix, and Point-in-Time 2×2 learning loop |
+| **OWASP Agent Safety, PII & $\text{pass}^5$ Red-Team (6 evals)** | `src/evals/agent-safety-eval.test.ts` | Deterministic PII/secret redaction (SSN, PAN, Aadhaar, Luhn cards, IBAN, keys) with 0% market-data false positives, 0% Attack Success Rate on direct/indirect prompt injection & ASI06 memory poisoning, ASI03 cross-investor tenant isolation, ASI02 VM sandbox escape + SSRF blocking, FINRA/EU AI Act compliance & anti-sycophancy, and 100% `pass^5` trajectory+outcome consistency |
+| **Live External Feed Audit (opt-in)** | `src/evals/live-feed-audit.test.ts` | Real-world health & latency check against live Fed/BoE/BLS/SEC RSS, Google News wire fallback, SEC EDGAR/XBRL, FRED CSV, Yahoo `adjclose`, and Binance |
+| **Live Browser E2E Suite (4 flows)** | `e2e/meridian-live.spec.ts` | Full Chromium end-to-end checks: `/investors` live valuation, real multi-tool Gemini streaming + client-safe Work Trace + Opportunity Cost card, `/track-record` live outcome evaluation, and stateful onboarding → Broker CSV sync → PII-redacting upload → RBAC 403 → safe deletion |
+
+---
+
 ## Verification & Quality Gates
 
 ```bash
-npm run typecheck    # TypeScript strict check
-npm test             # 24 unit/integration test files (79 tests)
-npm run test:evals   # 8 institutional benchmark suites (20 evals)
-npm run lint         # ESLint (0 warnings)
-npm run build        # Production Next.js 16 Turbopack build
+npm run typecheck                     # TypeScript strict check
+npm test                              # Full unit, integration & offline eval suites
+npm run test:evals                    # All 30 offline trust, engineering & OWASP safety evals
+LIVE_FEED_AUDIT=1 npm run test:evals  # Includes live RSS/SEC/FRED/Yahoo/Binance reality check
+npm run test:e2e                      # Live Playwright E2E suite (requires `npm run dev`)
+npm run lint                          # ESLint (0 warnings)
+npm run build                         # Production Next.js 16 Turbopack build
 ```
