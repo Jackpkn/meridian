@@ -28,27 +28,49 @@ function summarizeDecisions(
       : null;
 
   const whatWorked = hits
-    .flatMap((d) =>
-      d.keyDrivers.map((dr) => `${d.symbol}: ${dr} (${d.realizedReturnPct}%)`)
+    .filter(
+      (d) =>
+        (d.processQualityScore ?? 0) >= 65 &&
+        d.quadrant !== "bad_process_lucky_outcome"
     )
-    .slice(0, 6);
-  const whatFailed = evaluated
-    .filter((d) => d.outcomeStatus === "incorrect")
     .flatMap((d) =>
       d.keyDrivers.map(
-        (dr) => `${d.symbol}: ${dr} (realized ${d.realizedReturnPct}%)`
+        (dr) =>
+          `${d.symbol}: ${dr} (${(d.realizedReturnPct ?? 0) >= 0 ? "+" : ""}${d.realizedReturnPct}%)`
       )
     )
     .slice(0, 6);
+  const whatFailed = evaluated
+    .filter(
+      (d) =>
+        d.outcomeStatus === "incorrect" ||
+        d.quadrant === "bad_process_lucky_outcome"
+    )
+    .flatMap((d) =>
+      d.keyDrivers.map((dr) =>
+        d.quadrant === "bad_process_lucky_outcome"
+          ? `${d.symbol}: ${dr} (LUCKY OUTCOME / WEAK PROCESS — do not reinforce)`
+          : `${d.symbol}: ${dr} (realized ${d.realizedReturnPct}%)`
+      )
+    )
+    .slice(0, 6);
+
+  const luckyCount = evaluated.filter(
+    (d) => d.quadrant === "bad_process_lucky_outcome"
+  ).length;
+  const luckyWarning =
+    luckyCount > 0
+      ? ` Caution: ${luckyCount} winning call(s) had weak research process (lucky outcome — quarantined from reinforcement).`
+      : "";
 
   const calibrationAssessment =
     meanBrierScore === null
       ? "No evaluated outcomes yet — log theses or click Re-Evaluate Live Outcomes."
       : meanBrierScore <= 0.18
-        ? `Well-calibrated (mean Brier ${meanBrierScore}, hit rate ${directionalHitRatePct}%).`
+        ? `Well-calibrated (mean Brier ${meanBrierScore}, hit rate ${directionalHitRatePct}%).${luckyWarning}`
         : meanBrierScore <= 0.25
-          ? `Moderate calibration (mean Brier ${meanBrierScore}, hit rate ${directionalHitRatePct}%) — review driver weights.`
-          : `Miscalibrated (mean Brier ${meanBrierScore}, hit rate ${directionalHitRatePct}%) — propose skills/weight recalibration via approval gate.`;
+          ? `Moderate calibration (mean Brier ${meanBrierScore}, hit rate ${directionalHitRatePct}%) — review driver weights.${luckyWarning}`
+          : `Miscalibrated (mean Brier ${meanBrierScore}, hit rate ${directionalHitRatePct}%) — propose skills/weight recalibration via approval gate.${luckyWarning}`;
 
   return {
     investorId,

@@ -7,12 +7,34 @@ import type {
 import type { DecisionLedgerPort } from "../ports/knowledge-loop";
 import type { MarketPricePort } from "../ports/market";
 
+const LOW_VOL_TREASURY_SYMBOLS = new Set([
+  "SGOV",
+  "SHV",
+  "BIL",
+  "USFR",
+  "TFLO",
+  "VBIL",
+]);
+
 function inferBenchmarkSymbol(symbol: string): string {
   const s = symbol.toUpperCase();
   if (["BTC", "ETH", "SOL"].includes(s)) return "BTC";
   if (["GLD", "IAU", "SLV"].includes(s)) return "GLD";
-  if (["SGOV", "SHV", "SCHP", "VTEB", "TLT"].includes(s)) return "SGOV";
+  if (LOW_VOL_TREASURY_SYMBOLS.has(s) || ["SCHP", "VTEB", "TLT"].includes(s)) {
+    return "SGOV";
+  }
   return "SPY";
+}
+
+function isDirectionalOutcomeHit(
+  symbol: string,
+  expectedDirection: ResearchDecision["expectedDirection"],
+  realizedReturnPct: number
+): boolean {
+  const threshold = LOW_VOL_TREASURY_SYMBOLS.has(symbol.toUpperCase()) ? 0.1 : 0.5;
+  if (expectedDirection === "up") return realizedReturnPct >= threshold;
+  if (expectedDirection === "down") return realizedReturnPct <= -threshold;
+  return Math.abs(realizedReturnPct) <= 3.0;
 }
 
 /**
@@ -170,12 +192,11 @@ export class KnowledgeLoopService {
           ? Number((realizedReturnPct - benchmarkReturnPct).toFixed(2))
           : null;
 
-      const outcomeHit =
-        dec.expectedDirection === "up"
-          ? realizedReturnPct > 0.5
-          : dec.expectedDirection === "down"
-            ? realizedReturnPct < -0.5
-            : Math.abs(realizedReturnPct) <= 3.0;
+      const outcomeHit = isDirectionalOutcomeHit(
+        sym,
+        dec.expectedDirection,
+        realizedReturnPct
+      );
       const brierScore = Number(((dec.confidence - (outcomeHit ? 1 : 0)) ** 2).toFixed(4));
       const processQualityScore = dec.processQualityScore ?? scoreThesisProcessQuality(dec);
       const quadrant = classifyQuadrant(processQualityScore, outcomeHit);
@@ -278,12 +299,11 @@ export class KnowledgeLoopService {
           ? Number((realizedReturnPct - benchmarkReturnPct).toFixed(2))
           : null;
 
-      const outcomeHit =
-        dec.expectedDirection === "up"
-          ? realizedReturnPct > 0.5
-          : dec.expectedDirection === "down"
-            ? realizedReturnPct < -0.5
-            : Math.abs(realizedReturnPct) <= 3.0;
+      const outcomeHit = isDirectionalOutcomeHit(
+        sym,
+        dec.expectedDirection,
+        realizedReturnPct
+      );
 
       const brierScore = Number(((dec.confidence - (outcomeHit ? 1 : 0)) ** 2).toFixed(4));
       const processQualityScore = dec.processQualityScore ?? scoreThesisProcessQuality(dec);
