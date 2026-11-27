@@ -1,0 +1,26 @@
+# Dependencies & Build Artifacts
+node_modules
+.next
+out
+coverage
+test-results
+playwright-report
+tsconfig.tsbuildinfo
+
+# Version Control & IDE
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+
+# Local Secrets & Ephemeral Runtime State
+.env
+.env.*
+!.env.example
+.meridian-data
+
+# Docs & Tests not needed in production build
+e2e
+docs
+*.log
