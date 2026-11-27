@@ -163,13 +163,13 @@ export function CausalChainDrawer({ data }: CausalChainDrawerProps) {
                     width={rightW}
                     height={52}
                     rx={10}
-                    className="fill-ink"
+                    className="fill-accent"
                   />
                   <text
                     x={rightX + rightW / 2}
                     y={targetY - 4}
                     textAnchor="middle"
-                    className="fill-paper font-mono text-xs font-semibold"
+                    className="fill-accent-fg font-mono text-xs font-semibold"
                   >
                     {data.targetSymbol}
                   </text>
@@ -177,7 +177,7 @@ export function CausalChainDrawer({ data }: CausalChainDrawerProps) {
                     x={rightX + rightW / 2}
                     y={targetY + 13}
                     textAnchor="middle"
-                    className="fill-paper/80 font-mono text-[10px]"
+                    className="fill-accent-fg/85 font-mono text-[10px]"
                   >
                     {data.targetWindowReturnPct >= 0 ? "+" : ""}
                     {data.targetWindowReturnPct.toFixed(2)}%

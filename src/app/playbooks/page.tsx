@@ -44,7 +44,7 @@ export default function PlaybooksPage() {
       <div className="mx-auto max-w-5xl px-5 py-7 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-5">
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            <div className="font-mono text-[11px] font-medium uppercase tracking-wider text-gold">
               Meridian Research Library
             </div>
             <h1 className="mt-1 font-serif text-3xl font-medium text-ink">
@@ -84,7 +84,7 @@ export default function PlaybooksPage() {
               <button
                 type="button"
                 onClick={() => handleUsePlaybook(pb)}
-                className="inline-flex w-fit items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 text-xs font-medium text-paper hover:opacity-90"
+                className="inline-flex w-fit items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90"
               >
                 <span>Open for {target?.profile.displayName ?? "Investor"}</span>
                 <ArrowRight className="h-3.5 w-3.5" />

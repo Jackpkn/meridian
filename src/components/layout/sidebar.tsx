@@ -17,6 +17,7 @@ import type { AdvisorRole, ResearchThread } from "@/core/domain/conversation";
 import type { InvestorProfile } from "@/core/domain/investor";
 import { useUiStore } from "@/store/ui-store";
 import { cn } from "@/lib/cn";
+import { BrandLogo } from "./brand-logo";
 
 export interface InvestorSummaryItem {
   profile: InvestorProfile;
@@ -79,14 +80,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
         {/* Brand Header */}
         <div className="flex h-14 items-center border-b border-rule px-4">
           <Link href="/investors" aria-label="Meridian" className="flex items-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/meridian-lockup.svg"
-              alt="Meridian"
-              width={160}
-              height={46}
-              className="h-auto w-[156px] dark:invert"
-            />
+            <BrandLogo />
           </Link>
         </div>
 
@@ -102,7 +96,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
                 className={cn(
                   "flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors",
                   active
-                    ? "bg-ink text-paper"
+                    ? "bg-accent text-accent-fg shadow-2xs"
                     : "text-ink/80 hover:bg-paper hover:text-ink"
                 )}
               >
@@ -111,7 +105,14 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
                   <span>{item.label}</span>
                 </span>
                 {item.badge !== undefined && (
-                  <span className="rounded-full bg-paper/20 px-1.5 py-0.5 text-[10px] font-mono">
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] font-mono",
+                      active
+                        ? "bg-accent-fg/20 text-accent-fg"
+                        : "bg-paper border border-rule text-muted-ink"
+                    )}
+                  >
                     {item.badge}
                   </span>
                 )}
@@ -139,7 +140,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
                     className={cn(
                       "block rounded-xl px-3 py-2 text-xs transition-colors",
                       isSelected
-                        ? "bg-paper border border-rule font-semibold text-ink shadow-2xs"
+                        ? "bg-paper border border-accent/35 font-semibold text-ink shadow-2xs"
                         : "text-ink/80 hover:bg-paper/70"
                     )}
                   >
@@ -181,7 +182,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
                       className={cn(
                         "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs truncate transition-colors",
                         active
-                          ? "bg-paper font-medium text-ink shadow-2xs"
+                          ? "bg-accent-soft font-medium text-accent shadow-2xs"
                           : "text-muted-ink hover:bg-paper/60 hover:text-ink"
                       )}
                     >

@@ -194,7 +194,7 @@ export function InvestorDrawer({
                 type="button"
                 disabled={saving}
                 onClick={handleSaveMemory}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 text-xs font-medium text-paper hover:opacity-90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>{saving ? "Saving..." : "Save Living Memory"}</span>

@@ -59,7 +59,7 @@ export function ApprovalCard({ approval, role, onDecide }: ApprovalCardProps) {
               type="button"
               disabled={submitting}
               onClick={() => decide("approved")}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 font-medium text-paper hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               Approve Preview

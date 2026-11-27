@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 256" fill="none">
   <g transform="translate(24, 52)">
-    <circle cx="76" cy="76" r="62" stroke="#141413" stroke-width="10"/>
-    <ellipse cx="76" cy="76" rx="28" ry="62" stroke="#141413" stroke-width="8"/>
-    <line x1="14" y1="76" x2="138" y2="76" stroke="#141413" stroke-width="8"/>
-    <circle cx="76" cy="76" r="10" fill="#141413"/>
+    <circle cx="76" cy="76" r="62" stroke="#0B4F3E" stroke-width="10"/>
+    <ellipse cx="76" cy="76" rx="28" ry="62" stroke="#0B4F3E" stroke-width="8"/>
+    <line x1="14" y1="76" x2="138" y2="76" stroke="#0B4F3E" stroke-width="8"/>
+    <circle cx="76" cy="76" r="12" fill="#A97C32"/>
   </g>
-  <text x="196" y="148" fill="#141413" font-family="Georgia, 'Times New Roman', serif" font-size="112" font-weight="600" letter-spacing="-2">Meridian</text>
-  <text x="200" y="196" fill="#6B6860" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="26" font-weight="500" letter-spacing="6">FINANCIAL INTELLIGENCE</text>
+  <text x="196" y="148" fill="#0F1D19" font-family="Georgia, 'Times New Roman', serif" font-size="112" font-weight="600" letter-spacing="-2">Meridian</text>
+  <text x="200" y="196" fill="#A97C32" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="25" font-weight="600" letter-spacing="6">FINANCIAL INTELLIGENCE</text>
 </svg>

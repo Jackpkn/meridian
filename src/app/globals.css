@@ -1,19 +1,27 @@
 @import "tailwindcss";
 
 :root {
-  --paper: #fcfbf8;
-  --linen: #f3f0e8;
-  --ink: #171614;
-  --muted-ink: #6a665e;
-  --rule: #e4dfd4;
+  --paper: #faf9f5;
+  --linen: #f1efe8;
+  --ink: #0f1d19;
+  --muted-ink: #576660;
+  --rule: #dfddd3;
+  --accent: #0b4f3e;
+  --accent-fg: #f7faf8;
+  --accent-soft: #e5f0ec;
+  --gold: #a97c32;
 }
 
 .dark {
-  --paper: #121210;
-  --linen: #1c1b18;
-  --ink: #f3f1eb;
-  --muted-ink: #9d988e;
-  --rule: #2c2a25;
+  --paper: #0b1210;
+  --linen: #121d19;
+  --ink: #edf3f0;
+  --muted-ink: #8ea39b;
+  --rule: #21322c;
+  --accent: #1d8a6b;
+  --accent-fg: #f7faf8;
+  --accent-soft: #132c24;
+  --gold: #d4a853;
 }
 
 @theme inline {
@@ -22,9 +30,13 @@
   --color-ink: var(--ink);
   --color-muted-ink: var(--muted-ink);
   --color-rule: var(--rule);
-  --font-serif: Georgia, "Times New Roman", serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-gold: var(--gold);
+  --font-serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
 }
 
 html,
@@ -33,4 +45,9 @@ body {
   background-color: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }

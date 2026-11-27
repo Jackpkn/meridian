@@ -44,7 +44,7 @@ export default function ActivityPage() {
       <div className="mx-auto max-w-5xl px-5 py-7 space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-4">
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            <div className="font-mono text-[11px] font-medium uppercase tracking-wider text-gold">
               Governance, Provenance &amp; Reproducibility
             </div>
             <h1 className="mt-1 font-serif text-3xl font-medium text-ink">
@@ -59,7 +59,7 @@ export default function ActivityPage() {
               className={cn(
                 "rounded-lg px-3 py-1.5 font-medium transition-colors",
                 tab === "snapshots"
-                  ? "bg-paper text-ink shadow-2xs"
+                  ? "bg-accent text-accent-fg shadow-2xs"
                   : "text-muted-ink hover:text-ink"
               )}
             >
@@ -71,7 +71,7 @@ export default function ActivityPage() {
               className={cn(
                 "rounded-lg px-3 py-1.5 font-medium transition-colors",
                 tab === "audit"
-                  ? "bg-paper text-ink shadow-2xs"
+                  ? "bg-accent text-accent-fg shadow-2xs"
                   : "text-muted-ink hover:text-ink"
               )}
             >

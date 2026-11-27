@@ -34,7 +34,7 @@ export function PromptComposer({
         e.preventDefault();
         if (!readOnly && !isRunning && value.trim()) onSubmit();
       }}
-      className="rounded-2xl border border-rule bg-paper p-3 shadow-2xs"
+      className="rounded-2xl border border-rule bg-paper p-3 shadow-2xs transition-colors focus-within:border-accent/55"
     >
       <textarea
         rows={2}
@@ -92,7 +92,7 @@ export function PromptComposer({
           <button
             type="submit"
             disabled={readOnly || !value.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:opacity-90 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-40 transition-opacity"
           >
             <ArrowUp className="h-3.5 w-3.5" />
             <span>Analyze</span>

@@ -111,7 +111,7 @@ export function ChatTimeline({
         if (msg.role === "user") {
           return (
             <div key={msg.id} className="flex justify-end pt-1">
-              <div className="max-w-[82%] rounded-2xl bg-linen px-4 py-3 text-sm text-ink">
+              <div className="max-w-[82%] rounded-2xl border border-accent/20 bg-accent-soft px-4 py-3 text-sm text-ink">
                 <Markdown content={msg.content} />
               </div>
             </div>

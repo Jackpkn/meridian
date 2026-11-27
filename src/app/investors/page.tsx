@@ -11,8 +11,8 @@ export default function InvestorsPage() {
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl px-5 py-7 space-y-6">
         <div className="border-b border-rule pb-5">
-          <div className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-            Meridian Financial Intelligence · {runtimeProvider}
+          <div className="font-mono text-[11px] font-medium uppercase tracking-wider text-gold">
+            Meridian Private Wealth Intelligence · {runtimeProvider}
           </div>
           <h1 className="mt-1 font-serif text-3xl font-medium tracking-tight text-ink">
             Managed Investor Profiles

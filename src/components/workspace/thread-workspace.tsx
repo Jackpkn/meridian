@@ -271,10 +271,10 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
                   key={p}
                   type="button"
                   onClick={() => setComposerDraft(threadId, p)}
-                  className="rounded-xl border border-rule bg-linen/30 p-3 text-left text-xs text-ink/90 hover:bg-linen transition-colors"
+                  className="rounded-xl border border-rule bg-linen/30 p-3 text-left text-xs text-ink/90 hover:border-accent/40 hover:bg-accent-soft/45 transition-colors"
                 >
                   <div className="flex items-center gap-1.5 font-medium text-ink mb-1">
-                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <ShieldCheck className="h-3.5 w-3.5 text-accent" />
                     <span>Quick Scenario</span>
                   </div>
                   <p className="line-clamp-2 text-muted-ink">{p}</p>

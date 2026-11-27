@@ -26,7 +26,7 @@ export function InvestorCard({
   return (
     <Link
       href={href}
-      className="group block rounded-2xl border border-rule bg-paper p-5 shadow-2xs transition-colors hover:border-ink/35 hover:bg-linen/25 space-y-4"
+      className="group block rounded-2xl border border-rule bg-paper p-5 shadow-2xs transition-colors hover:border-accent/45 hover:bg-linen/25 space-y-4"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -40,7 +40,7 @@ export function InvestorCard({
             {profile.mandate} · {profile.horizon}
           </p>
         </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-ink group-hover:text-ink" />
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-ink group-hover:text-accent transition-colors" />
       </div>
 
       <div className="grid grid-cols-3 gap-2 rounded-xl border border-rule/80 bg-linen/35 p-3 text-xs">

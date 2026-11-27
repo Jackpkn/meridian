@@ -153,7 +153,7 @@ export default function TrackRecordPage() {
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-rule pb-4">
           <div>
-            <div className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            <div className="font-mono text-[11px] font-medium uppercase tracking-wider text-gold">
               Closed Knowledge Loop · Calibration &amp; Outcomes
             </div>
             <h1 className="mt-1 font-serif text-3xl font-medium text-ink">
@@ -166,7 +166,7 @@ export default function TrackRecordPage() {
             disabled={role === "VIEWER" || evaluateMutation.isPending}
             onClick={() => evaluateMutation.mutate(selectedInvestorId)}
             className={cn(
-              "inline-flex items-center gap-2 rounded-xl border border-rule bg-ink px-3.5 py-2 text-xs font-medium text-paper transition-opacity",
+              "inline-flex items-center gap-2 rounded-xl border border-accent bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition-opacity",
               role === "VIEWER" || evaluateMutation.isPending
                 ? "opacity-50 cursor-not-allowed"
                 : "hover:opacity-90"
@@ -194,7 +194,7 @@ export default function TrackRecordPage() {
             className={cn(
               "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
               selectedInvestorId === "all"
-                ? "border-ink bg-ink text-paper"
+                ? "border-accent bg-accent text-accent-fg"
                 : "border-rule bg-paper text-ink/80 hover:bg-linen"
             )}
           >
@@ -208,7 +208,7 @@ export default function TrackRecordPage() {
               className={cn(
                 "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                 selectedInvestorId === s.investorId
-                  ? "border-ink bg-ink text-paper"
+                  ? "border-accent bg-accent text-accent-fg"
                   : "border-rule bg-paper text-ink/80 hover:bg-linen"
               )}
             >
