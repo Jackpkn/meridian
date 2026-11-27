@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { PanelRight, ShieldCheck } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, FileText, PanelRight, ShieldCheck } from "lucide-react";
 import type {
   ApprovalRequest,
   ChatMessage,
@@ -29,6 +29,7 @@ interface ThreadDetailPayload {
 }
 
 export function ThreadWorkspace({ threadId }: { threadId: string }) {
+  const queryClient = useQueryClient();
   const { refresh } = useWorkspace();
   const { role, drawerOpen, toggleDrawer, composerDrafts, setComposerDraft } =
     useUiStore();
@@ -229,6 +230,8 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
       setActiveRunId(data.resumedRunId);
     }
     void query.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["opportunity-monitor"] });
+    void queryClient.invalidateQueries({ queryKey: ["investor-valuation"] });
     refresh();
   };
 
@@ -274,14 +277,33 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
             </span>
             <StatusBadge status={detail.thread.status} />
           </div>
-          <button
-            type="button"
-            onClick={toggleDrawer}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-linen/50 px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-linen"
-          >
-            <PanelRight className="h-3.5 w-3.5" />
-            <span>Profile & skills.md</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={`/api/threads/${threadId}/memo?format=html`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open print-ready Investment Committee Brief (Save as PDF)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-linen/50 px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-linen"
+            >
+              <FileText className="h-3.5 w-3.5 text-accent" />
+              <span className="hidden md:inline">IC Brief</span>
+            </a>
+            <a
+              href={`/api/threads/${threadId}/memo?format=markdown`}
+              title="Download Investment Brief as Markdown"
+              className="inline-flex items-center rounded-lg border border-rule bg-linen/50 p-1.5 text-xs text-muted-ink hover:bg-linen hover:text-ink"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={toggleDrawer}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-linen/50 px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-linen"
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+              <span>Profile &amp; skills.md</span>
+            </button>
+          </div>
         </header>
 
         {/* Timeline */}

@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  FileDown,
   Info,
   Radio,
   RefreshCw,
@@ -71,32 +72,42 @@ export function OpportunityMonitorPanel() {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={query.isFetching}
-          onClick={() => {
-            if (!liveMode) {
-              setLiveMode(true);
-            } else {
-              void query.refetch();
-            }
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-rule bg-linen/50 px-3 py-1.5 text-xs font-medium text-ink hover:border-accent/45 hover:bg-accent-soft/50 transition-colors disabled:opacity-50"
-        >
-          <RefreshCw
-            className={cn(
-              "h-3.5 w-3.5 text-accent",
-              query.isFetching && "animate-spin"
-            )}
-          />
-          <span>
-            {query.isFetching
-              ? "Scanning Yahoo & Binance…"
-              : liveMode
-                ? "Re-Scan Live Market Data"
-                : "Scan Live Market Triggers"}
-          </span>
-        </button>
+        <div className="flex items-center gap-2">
+          <a
+            href={`/api/monitor/digest?live=${liveMode ? "true" : "false"}&format=markdown`}
+            title="Download threshold-only Executive Wealth Digest (Markdown)"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rule bg-linen/50 px-3 py-1.5 text-xs font-medium text-ink hover:border-accent/45 hover:bg-accent-soft/50 transition-colors"
+          >
+            <FileDown className="h-3.5 w-3.5 text-accent" />
+            <span>Digest</span>
+          </a>
+          <button
+            type="button"
+            disabled={query.isFetching}
+            onClick={() => {
+              if (!liveMode) {
+                setLiveMode(true);
+              } else {
+                void query.refetch();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rule bg-linen/50 px-3 py-1.5 text-xs font-medium text-ink hover:border-accent/45 hover:bg-accent-soft/50 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw
+              className={cn(
+                "h-3.5 w-3.5 text-accent",
+                query.isFetching && "animate-spin"
+              )}
+            />
+            <span>
+              {query.isFetching
+                ? "Scanning Yahoo & Binance…"
+                : liveMode
+                  ? "Re-Scan Live Market Data"
+                  : "Scan Live Market Triggers"}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Transparent Live Market Scan Proof Strip */}

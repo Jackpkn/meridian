@@ -9,7 +9,9 @@ import { DecisionScoringService } from "@/core/services/decision-scoring.service
 import { EconometricsService } from "@/core/services/econometrics.service";
 import { EvidenceAuditService } from "@/core/services/evidence-audit.service";
 import { LookThroughExposureService } from "@/core/services/lookthrough-exposure.service";
+import { MarkToMarketService } from "@/core/services/mark-to-market.service";
 import { OutputVerificationService } from "@/core/services/output-verification.service";
+import { PaperExecutionService } from "@/core/services/paper-execution.service";
 import { PortfolioRiskService } from "@/core/services/portfolio-risk.service";
 import { SuitabilityService } from "@/core/services/suitability.service";
 
@@ -610,6 +612,75 @@ describe("Meridian Institutional Trust & Accuracy Benchmark Suite", () => {
       expect(card.projectedLookThroughWeightPct).toBeGreaterThan(28);
       expect(card.finalDecision).toBe("No Action");
       expect(card.positionSizing.maxSafeAmountUsd).toBe(0);
+    });
+  });
+
+  describe("8. Paper-Ledger Execution, Layer 9 Wash-Sale & Live Mark-to-Market Benchmarks", () => {
+    const paper = new PaperExecutionService();
+    const engine = new DecisionScoringService(new SuitabilityService());
+    const mtm = new MarkToMarketService();
+
+    it("chains a paper-executed loss sale directly into a 30-day IRS wash-sale caution on re-entry", () => {
+      const david = loadRealInvestorProfile("david-chen");
+      const gld = david.portfolio.holdings.find((h) => h.symbol === "GLD")!;
+      gld.costBasisUsd = 480000; // Underwater lot
+
+      const sold = paper.applyExecution(david, {
+        kind: "sell",
+        symbol: "GLD",
+        amountUsd: 43000,
+      });
+      expect(sold.executed).toBe(true);
+      expect(sold.updatedProfile.taxProfile?.recentLossSales).toHaveLength(1);
+
+      const rebuy = engine.evaluate({
+        profile: sold.updatedProfile,
+        symbol: "GLD",
+        action: "buy",
+        proposedAmountUsd: 25000,
+        factorScores: { fundamentals: 82, valuation: 76, quality: 84, portfolio_fit: 80 },
+      });
+      expect(rebuy.taxAndCostImpact?.washSaleWarning).toMatch(/30-day wash-sale/i);
+      expect(rebuy.gates[4].status).toBe("caution");
+    });
+
+    it("propagates live mark-to-market share valuation into real-time ETF look-through breach checks", () => {
+      const elena = loadRealInvestorProfile("elena-vance");
+      const liveMtm = mtm.compute({
+        profile: elena,
+        liveWindows: {
+          NVDA: {
+            requestedSymbol: "NVDA",
+            resolvedSymbol: "NVDA",
+            provider: "yahoo",
+            currency: "USD",
+            lookbackDays: 30,
+            windowStart: "2026-10-27",
+            windowEnd: "2026-11-27",
+            startClose: 135,
+            endClose: 165,
+            returnPct: 22.2,
+            peakHigh: 168,
+            peakDate: "2026-11-26",
+            troughLow: 130,
+            troughDate: "2026-11-01",
+            peakToTroughPct: -4,
+            latestVolume: 1000,
+            averageVolume: 1000,
+            volumeZScore: 0,
+            bars: [],
+          },
+        },
+      });
+      expect(liveMtm.liveQuotedCount).toBe(1);
+      expect(liveMtm.liveTotalUsd).toBeGreaterThan(elena.portfolio.totalValue);
+      const lt = new LookThroughExposureService().analyze(
+        liveMtm.liveProfile,
+        new SuitabilityService().computeCashFlow(liveMtm.liveProfile)
+      );
+      const nvdaExposure = lt.issuerExposures.find((x) => x.symbol === "NVDA");
+      expect(nvdaExposure?.breachesSingleStockCap).toBe(true);
+      expect(nvdaExposure?.totalWeightPct).toBeGreaterThan(30);
     });
   });
 });
