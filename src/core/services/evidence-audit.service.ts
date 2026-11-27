@@ -8,6 +8,7 @@ import type {
   SourceAuthority,
   TemporalRelation,
 } from "../domain/market";
+import { Bm25LshService } from "./bm25-lsh.service";
 import {
   ClaimAnalyzerService,
   computeSimHash64,
@@ -83,7 +84,10 @@ function jaccard(a: Set<string>, b: Set<string>): number {
  * 4. Temporal causality guard flagging post-move commentary vs pre-move catalysts
  */
 export class EvidenceAuditService {
-  constructor(private readonly claimAnalyzer = new ClaimAnalyzerService()) {}
+  constructor(
+    private readonly claimAnalyzer = new ClaimAnalyzerService(),
+    private readonly bm25Lsh = new Bm25LshService()
+  ) {}
 
   canonicalizeUrl(rawUrl: string): string {
     try {
@@ -152,8 +156,14 @@ export class EvidenceAuditService {
     const seenHashes = new Map<string, string>();
     const seenCanonicalUrls = new Map<string, string>();
     const clusters: Array<
-      AuditedLineage & { shingles: Set<string>; simHash: bigint }
+      AuditedLineage & {
+        shingles: Set<string>;
+        simHash: bigint;
+        minHash: Uint32Array;
+        entityIds: string[];
+      }
     > = [];
+    const lshBuckets = new Map<string, Set<number>>();
     const rejected: RejectedSource[] = [];
     let noiseRejected = 0;
 
@@ -212,11 +222,40 @@ export class EvidenceAuditService {
 
       const shingles = toShingles(norm);
       const simHash = computeSimHash64(norm);
-      const nearMatch = clusters.find(
-        (c) =>
+      const minHash = this.bm25Lsh.computeMinHash(shingles);
+      const bandKeys = this.bm25Lsh.lshBandKeys(minHash);
+      const entityIds = this.bm25Lsh.extractEntities(`${title} ${text}`);
+
+      // O(1) LSH candidate lookup + fallback scan on small feeds, strictly gated by
+      // Financial Entity Fingerprint compatibility and 48-hour sliding time window
+      const candidateIndices = new Set<number>();
+      for (const bk of bandKeys) {
+        const bucket = lshBuckets.get(bk);
+        if (bucket) {
+          for (const idx of bucket) candidateIndices.add(idx);
+        }
+      }
+      if (clusters.length <= 64) {
+        for (let i = 0; i < clusters.length; i++) candidateIndices.add(i);
+      }
+
+      let nearMatch: (typeof clusters)[number] | undefined;
+      for (const idx of candidateIndices) {
+        const c = clusters[idx];
+        if (!this.bm25Lsh.entitiesCompatible(c.entityIds, entityIds)) continue;
+        if (!this.bm25Lsh.withinTimeWindow(c.publishedAt, item.publishedAt, 48)) {
+          continue;
+        }
+        const isNearDup =
           simHashSimilarity(c.simHash, simHash) >= 0.92 ||
-          jaccard(c.shingles, shingles) >= 0.55
-      );
+          this.bm25Lsh.estimateJaccard(c.minHash, minHash) >= 0.55 ||
+          jaccard(c.shingles, shingles) >= 0.55;
+        if (isNearDup) {
+          nearMatch = c;
+          break;
+        }
+      }
+
       if (nearMatch) {
         nearMatch.syndicatedCopyCount++;
         nearMatch.syndicatedUrls.push(canonicalUrl);
@@ -250,35 +289,68 @@ export class EvidenceAuditService {
         reliabilityScore: 0,
         relevanceScore: 0,
         compositeScore: 0,
+        entityIds,
       };
       const scores = this.claimAnalyzer.scoreLineage(
         baseLineage,
         params.query,
         params.relevanceWeights
       );
+      const newClusterIdx = clusters.length;
       clusters.push({
         ...baseLineage,
         ...scores,
         shingles,
         simHash,
+        minHash,
+        entityIds,
       });
+      for (const bk of bandKeys) {
+        let bucket = lshBuckets.get(bk);
+        if (!bucket) {
+          bucket = new Set<number>();
+          lshBuckets.set(bk, bucket);
+        }
+        bucket.add(newClusterIdx);
+      }
     }
 
+    // Apply exact BM25 lexical scoring across surviving lineages when a query is present
+    const bm25Scores = params.query
+      ? this.bm25Lsh.scoreBm25(
+          clusters.map((c) => ({ id: c.lineageId, text: `${c.title} ${c.excerpt}` })),
+          params.query
+        )
+      : new Map<string, number>();
+
     const rankedLineages: AuditedLineage[] = clusters
-      .map((c) => ({
-        lineageId: c.lineageId,
-        canonicalUrl: c.canonicalUrl,
-        title: c.title,
-        excerpt: c.excerpt,
-        publishedAt: c.publishedAt,
-        authority: c.authority,
-        temporalRelation: c.temporalRelation,
-        syndicatedCopyCount: c.syndicatedCopyCount,
-        syndicatedUrls: c.syndicatedUrls,
-        reliabilityScore: c.reliabilityScore,
-        relevanceScore: c.relevanceScore,
-        compositeScore: c.compositeScore,
-      }))
+      .map((c) => {
+        const bm25 = bm25Scores.get(c.lineageId);
+        const blendedRelevance =
+          bm25 !== undefined
+            ? Math.min(100, Math.round(0.65 * c.relevanceScore + 0.35 * bm25 * 100))
+            : c.relevanceScore;
+        const blendedComposite =
+          bm25 !== undefined
+            ? Math.min(100, Math.round(0.85 * c.compositeScore + 0.15 * bm25 * 100))
+            : c.compositeScore;
+        return {
+          lineageId: c.lineageId,
+          canonicalUrl: c.canonicalUrl,
+          title: c.title,
+          excerpt: c.excerpt,
+          publishedAt: c.publishedAt,
+          authority: c.authority,
+          temporalRelation: c.temporalRelation,
+          syndicatedCopyCount: c.syndicatedCopyCount,
+          syndicatedUrls: c.syndicatedUrls,
+          reliabilityScore: c.reliabilityScore,
+          relevanceScore: blendedRelevance,
+          compositeScore: blendedComposite,
+          entityIds: c.entityIds,
+          ...(bm25 !== undefined ? { bm25Score: bm25 } : {}),
+        };
+      })
       .sort((a, b) => b.compositeScore - a.compositeScore);
 
     const claims = this.claimAnalyzer.extractClaims(rankedLineages);

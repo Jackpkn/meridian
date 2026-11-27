@@ -130,6 +130,8 @@ export const AuditedLineageSchema = z.object({
   reliabilityScore: z.number().min(0).max(100),
   relevanceScore: z.number().min(0).max(100),
   compositeScore: z.number().min(0).max(100),
+  entityIds: z.array(z.string()).optional(),
+  bm25Score: z.number().min(0).max(1).optional(),
 });
 
 export type AuditedLineage = z.infer<typeof AuditedLineageSchema>;
