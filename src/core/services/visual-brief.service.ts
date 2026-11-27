@@ -13,6 +13,7 @@ import type {
 } from "../domain/visuals";
 import type {
   DecisionGate,
+  OpportunityCostAlternative,
   PositionSizingPlan,
   TaxAndCostImpact,
 } from "../domain/decision";
@@ -208,6 +209,15 @@ export class VisualBriefService {
         positionSizing: obj.positionSizing as PositionSizingPlan,
         ...(obj.taxAndCostImpact
           ? { taxAndCostImpact: obj.taxAndCostImpact as TaxAndCostImpact }
+          : {}),
+        ...(Array.isArray(obj.opportunityCostAlternatives)
+          ? {
+              opportunityCostAlternatives:
+                obj.opportunityCostAlternatives as OpportunityCostAlternative[],
+            }
+          : {}),
+        ...(typeof obj.preferredAlternativeSummary === "string"
+          ? { preferredAlternativeSummary: obj.preferredAlternativeSummary }
           : {}),
       };
     }

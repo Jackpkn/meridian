@@ -112,6 +112,12 @@ export function DecisionGatesCard({ data }: { data: DecisionGatesVisual }) {
             )}
           </div>
         )}
+        {data.preferredAlternativeSummary && (
+          <div className="border-t border-rule/60 pt-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+            <strong className="font-medium">Opportunity Cost: </strong>
+            {data.preferredAlternativeSummary}
+          </div>
+        )}
       </div>
     </div>
   );

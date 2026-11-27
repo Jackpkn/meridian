@@ -47,6 +47,7 @@ import { createQuantAttributionTool } from "./tools/quant-attribution.tool";
 import { createQuantWorkbenchTool } from "./tools/quant-workbench.tool";
 import { createSecFilingsTool } from "./tools/sec-filings.tool";
 import { InvestorToolRegistry } from "./tools/tool-registry";
+import { createUniverseScreenerTool } from "./tools/universe-screener.tool";
 
 export interface AppContainer {
   investors: FsInvestorRepository;
@@ -207,6 +208,13 @@ export function getContainer(): AppContainer {
       investorId,
       investors,
       suitability,
+      pricePort,
+    })
+  );
+  tools.registerFactory((investorId) =>
+    createUniverseScreenerTool({
+      investorId,
+      investors,
       pricePort,
     })
   );

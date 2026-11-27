@@ -42,6 +42,25 @@ function outcomeTone(
   return "neutral";
 }
 
+function quadrantMeta(q: ResearchDecision["quadrant"]): {
+  label: string;
+  tone: "success" | "warning" | "danger" | "neutral";
+} | null {
+  if (q === "good_process_good_outcome") {
+    return { label: "Good Process · Good Outcome", tone: "success" };
+  }
+  if (q === "good_process_bad_luck") {
+    return { label: "Good Process · Bad Luck", tone: "neutral" };
+  }
+  if (q === "bad_process_lucky_outcome") {
+    return { label: "Lucky Outcome · Weak Process", tone: "warning" };
+  }
+  if (q === "bad_process_bad_outcome") {
+    return { label: "Weak Process · Bad Outcome", tone: "danger" };
+  }
+  return null;
+}
+
 export default function TrackRecordPage() {
   const queryClient = useQueryClient();
   const { role } = useUiStore();
@@ -332,12 +351,31 @@ export default function TrackRecordPage() {
                       <PillBadge tone={outcomeTone(d.outcomeStatus)}>
                         {d.outcomeStatus}
                       </PillBadge>
+                      {quadrantMeta(d.quadrant) && (
+                        <PillBadge tone={quadrantMeta(d.quadrant)!.tone}>
+                          {quadrantMeta(d.quadrant)!.label}
+                        </PillBadge>
+                      )}
+                      {d.invalidationStatus && (
+                        <PillBadge
+                          tone={
+                            d.invalidationStatus === "tripped"
+                              ? "danger"
+                              : d.invalidationStatus === "review_due"
+                                ? "warning"
+                                : "neutral"
+                          }
+                        >
+                          Thesis: {d.invalidationStatus.replace("_", " ")}
+                        </PillBadge>
+                      )}
                       <span className="text-xs text-muted-ink">
                         {d.investorDisplayName} · Expected{" "}
                         <span className="font-medium text-ink">
                           {d.expectedDirection}
                         </span>{" "}
-                        ({Math.round(d.confidence * 100)}% conf, {d.horizonDays}d)
+                        ({Math.round(d.confidence * 100)}% conf, {d.horizonDays}d
+                        {d.reviewDueAt ? ` · review ${d.reviewDueAt}` : ""})
                       </span>
                     </div>
                     <span className="font-mono text-[11px] text-muted-ink">
@@ -347,7 +385,7 @@ export default function TrackRecordPage() {
 
                   <p className="text-xs text-ink leading-relaxed">{d.thesis}</p>
 
-                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-rule/80 bg-linen/30 px-3 py-2 text-[11px] sm:grid-cols-4 font-mono">
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-rule/80 bg-linen/30 px-3 py-2 text-[11px] sm:grid-cols-5 font-mono">
                     <div>
                       <span className="text-muted-ink block">Entry Price</span>
                       <span className="text-ink font-medium">
@@ -376,6 +414,20 @@ export default function TrackRecordPage() {
                       >
                         {d.realizedReturnPct !== null
                           ? `${d.realizedReturnPct >= 0 ? "+" : ""}${d.realizedReturnPct}%`
+                          : "—"}
+                        {d.excessReturnPct !== null && d.excessReturnPct !== undefined && (
+                          <span className="ml-1 text-[10px] text-muted-ink">
+                            (α {d.excessReturnPct >= 0 ? "+" : ""}
+                            {d.excessReturnPct}%)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-ink block">Process Quality</span>
+                      <span className="text-ink font-medium">
+                        {d.processQualityScore !== undefined
+                          ? `${d.processQualityScore}/100`
                           : "—"}
                       </span>
                     </div>

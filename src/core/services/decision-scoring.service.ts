@@ -4,7 +4,9 @@ import type {
   PositionSizingPlan,
 } from "../domain/decision";
 import type { InvestorProfile } from "../domain/investor";
+import { DataQualityGuardService } from "./data-quality-guard.service";
 import { LookThroughExposureService } from "./lookthrough-exposure.service";
+import { OpportunityCostService } from "./opportunity-cost.service";
 import { SuitabilityService } from "./suitability.service";
 import { TaxCostService } from "./tax-cost.service";
 
@@ -62,8 +64,10 @@ export class DecisionScoringService {
   constructor(
     private readonly suitability = new SuitabilityService(),
     private readonly lookThrough = new LookThroughExposureService(),
-    private readonly taxCost = new TaxCostService()
-  ) {}
+    private readonly taxCost = new TaxCostService(),
+    private readonly opportunityCost = new OpportunityCostService(),
+    private readonly qualityGuard = new DataQualityGuardService()
+  ) { }
 
   evaluate(params: {
     profile: InvestorProfile;
@@ -152,62 +156,65 @@ export class DecisionScoringService {
           : 100;
 
     // ── 5 SEQUENTIAL DECISION GATES ──
-    const warnings = params.dataQualityWarnings ?? [];
+    const profileStaleWarnings = this.qualityGuard
+      .checkProfileFreshness(params.profile)
+      .filter((w) => w.startsWith("PROFILE_STALE"));
+    const warnings = [...(params.dataQualityWarnings ?? []), ...profileStaleWarnings];
     const hasCriticalDataErr = warnings.some((w) =>
       /^(STALE_FILING|SANITY_|EXTREME_TICK)/i.test(w)
     );
     const gate1: DecisionGate =
       activeKeys.length === 0 || hasCriticalDataErr
         ? {
+          gateNumber: 1,
+          gateId: "data_quality",
+          label: "Data Quality",
+          status: "fail",
+          reason:
+            activeKeys.length === 0
+              ? "No verified factor inputs supplied."
+              : `Critical data quality warning: ${warnings[0]}`,
+        }
+        : warnings.length > 0
+          ? {
             gateNumber: 1,
             gateId: "data_quality",
             label: "Data Quality",
-            status: "fail",
-            reason:
-              activeKeys.length === 0
-                ? "No verified factor inputs supplied."
-                : `Critical data quality warning: ${warnings[0]}`,
+            status: "caution",
+            reason: warnings[0],
           }
-        : warnings.length > 0
-          ? {
-              gateNumber: 1,
-              gateId: "data_quality",
-              label: "Data Quality",
-              status: "caution",
-              reason: warnings[0],
-            }
           : {
-              gateNumber: 1,
-              gateId: "data_quality",
-              label: "Data Quality",
-              status: "pass",
-              reason: `${activeKeys.length} verified research dimensions scored with zero sanity errors.`,
-            };
+            gateNumber: 1,
+            gateId: "data_quality",
+            label: "Data Quality",
+            status: "pass",
+            reason: `${activeKeys.length} verified research dimensions scored with zero sanity errors.`,
+          };
 
     const gate2: DecisionGate =
       compositeResearchScore < 45
         ? {
+          gateNumber: 2,
+          gateId: "investment_quality",
+          label: "Investment Quality",
+          status: "fail",
+          reason: `Composite research quality (${compositeResearchScore}/100) is weak.`,
+        }
+        : compositeResearchScore < 60
+          ? {
             gateNumber: 2,
             gateId: "investment_quality",
             label: "Investment Quality",
-            status: "fail",
-            reason: `Composite research quality (${compositeResearchScore}/100) is weak.`,
+            status: "caution",
+            reason: `Composite research quality (${compositeResearchScore}/100) is neutral — monitor before committing.`,
           }
-        : compositeResearchScore < 60
-          ? {
-              gateNumber: 2,
-              gateId: "investment_quality",
-              label: "Investment Quality",
-              status: "caution",
-              reason: `Composite research quality (${compositeResearchScore}/100) is neutral — monitor before committing.`,
-            }
           : {
-              gateNumber: 2,
-              gateId: "investment_quality",
-              label: "Investment Quality",
-              status: "pass",
-              reason: `${researchSignal} investment thesis (${compositeResearchScore}/100).`,
-            };
+            gateNumber: 2,
+            gateId: "investment_quality",
+            label: "Investment Quality",
+            status: "pass",
+            reason: `${researchSignal} investment thesis (${compositeResearchScore}/100).`,
+          };
 
     const hardExclusion = suitability.recommendedAction === "Avoid";
     const runwayBreached =
@@ -215,37 +222,37 @@ export class DecisionScoringService {
       params.profile.constraints.minEmergencyRunwayMonths;
     const gate3: DecisionGate = hardExclusion
       ? {
+        gateNumber: 3,
+        gateId: "investor_suitability",
+        label: "Investor Suitability",
+        status: "fail",
+        reason:
+          suitability.warnings.find((w) => /exclusion/i.test(w)) ??
+          "Violates investor hard exclusion.",
+      }
+      : runwayBreached
+        ? {
           gateNumber: 3,
           gateId: "investor_suitability",
           label: "Investor Suitability",
           status: "fail",
-          reason:
-            suitability.warnings.find((w) => /exclusion/i.test(w)) ??
-            "Violates investor hard exclusion.",
+          reason: `Post-trade runway (${suitability.postTradeRunwayMonths} mo) breaches ${params.profile.constraints.minEmergencyRunwayMonths} mo emergency floor.`,
         }
-      : runwayBreached
-        ? {
+        : ltReport.riskCapacity.financialRiskCapacity === "Constrained"
+          ? {
             gateNumber: 3,
             gateId: "investor_suitability",
             label: "Investor Suitability",
-            status: "fail",
-            reason: `Post-trade runway (${suitability.postTradeRunwayMonths} mo) breaches ${params.profile.constraints.minEmergencyRunwayMonths} mo emergency floor.`,
+            status: "caution",
+            reason: "Financial risk capacity is currently constrained despite acceptable runway.",
           }
-        : ltReport.riskCapacity.financialRiskCapacity === "Constrained"
-          ? {
-              gateNumber: 3,
-              gateId: "investor_suitability",
-              label: "Investor Suitability",
-              status: "caution",
-              reason: "Financial risk capacity is currently constrained despite acceptable runway.",
-            }
           : {
-              gateNumber: 3,
-              gateId: "investor_suitability",
-              label: "Investor Suitability",
-              status: "pass",
-              reason: `Fits mandate & ${ltReport.riskCapacity.financialRiskCapacity} financial risk capacity (${suitability.postTradeRunwayMonths} mo post-trade runway).`,
-            };
+            gateNumber: 3,
+            gateId: "investor_suitability",
+            label: "Investor Suitability",
+            status: "pass",
+            reason: `Fits mandate & ${ltReport.riskCapacity.financialRiskCapacity} financial risk capacity (${suitability.postTradeRunwayMonths} mo post-trade runway).`,
+          };
 
     const lookThroughBreached =
       projectedLookThroughWeightPct > applicableCapPct;
@@ -253,31 +260,31 @@ export class DecisionScoringService {
     const gate4: DecisionGate =
       directCapBreached || lookThroughBreached
         ? {
+          gateNumber: 4,
+          gateId: "portfolio_impact",
+          label: "Portfolio Impact",
+          status: "fail",
+          reason:
+            ltIssuer && ltIssuer.indirectViaEtfsUsd > 0
+              ? `Projected ETF look-through weight (${projectedLookThroughWeightPct}%) exceeds ${applicableCapPct}% cap (includes indirect ETF exposure).`
+              : `Projected weight (${suitability.projectedWeightPct}%) exceeds ${applicableCapPct}% category cap.`,
+        }
+        : projectedLookThroughWeightPct >= applicableCapPct * 0.85 &&
+          applicableCapPct < 100
+          ? {
             gateNumber: 4,
             gateId: "portfolio_impact",
             label: "Portfolio Impact",
-            status: "fail",
-            reason:
-              ltIssuer && ltIssuer.indirectViaEtfsUsd > 0
-                ? `Projected ETF look-through weight (${projectedLookThroughWeightPct}%) exceeds ${applicableCapPct}% cap (includes indirect ETF exposure).`
-                : `Projected weight (${suitability.projectedWeightPct}%) exceeds ${applicableCapPct}% category cap.`,
+            status: "caution",
+            reason: `Projected look-through weight (${projectedLookThroughWeightPct}%) approaches ${applicableCapPct}% cap.`,
           }
-        : projectedLookThroughWeightPct >= applicableCapPct * 0.85 &&
-            applicableCapPct < 100
-          ? {
-              gateNumber: 4,
-              gateId: "portfolio_impact",
-              label: "Portfolio Impact",
-              status: "caution",
-              reason: `Projected look-through weight (${projectedLookThroughWeightPct}%) approaches ${applicableCapPct}% cap.`,
-            }
           : {
-              gateNumber: 4,
-              gateId: "portfolio_impact",
-              label: "Portfolio Impact",
-              status: "pass",
-              reason: `Projected look-through weight (${projectedLookThroughWeightPct}%) remains within ${applicableCapPct}% cap.`,
-            };
+            gateNumber: 4,
+            gateId: "portfolio_impact",
+            label: "Portfolio Impact",
+            status: "pass",
+            reason: `Projected look-through weight (${projectedLookThroughWeightPct}%) remains within ${applicableCapPct}% cap.`,
+          };
 
     const valScore = cleanScores.valuation;
     const momScore = cleanScores.momentum;
@@ -286,7 +293,7 @@ export class DecisionScoringService {
       Math.min(
         90,
         params.estimatedDownsideLossPct ??
-          defaultDownsideLossPct(suitability.assetClass, upperSym)
+        defaultDownsideLossPct(suitability.assetClass, upperSym)
       )
     );
     const taxAndCostImpact = this.taxCost.evaluateTradeCosts({
@@ -308,37 +315,37 @@ export class DecisionScoringService {
 
     const gate5: DecisionGate = expensiveValuation
       ? {
+        gateNumber: 5,
+        gateId: "opportunity_timing",
+        label: "Opportunity & Timing",
+        status: "caution",
+        reason: `Valuation score (${valScore}/100) indicates limited margin of safety — wait for better entry or stage gradually.`,
+      }
+      : hasTaxFrictionCaution
+        ? {
           gateNumber: 5,
           gateId: "opportunity_timing",
           label: "Opportunity & Timing",
           status: "caution",
-          reason: `Valuation score (${valScore}/100) indicates limited margin of safety — wait for better entry or stage gradually.`,
+          reason:
+            taxAndCostImpact.washSaleWarning ??
+            `High short-term tax/execution friction (${taxAndCostImpact.immediateFrictionPct}% of trade) — consider waiting for LTCG eligibility or staging.`,
         }
-      : hasTaxFrictionCaution
-        ? {
+        : volatileOrWeakTiming
+          ? {
             gateNumber: 5,
             gateId: "opportunity_timing",
             label: "Opportunity & Timing",
             status: "caution",
-            reason:
-              taxAndCostImpact.washSaleWarning ??
-              `High short-term tax/execution friction (${taxAndCostImpact.immediateFrictionPct}% of trade) — consider waiting for LTCG eligibility or staging.`,
+            reason: `Elevated downside volatility (${estLossPct}% est. drawdown) — stage entry across tranches instead of lump sum.`,
           }
-        : volatileOrWeakTiming
-          ? {
-              gateNumber: 5,
-              gateId: "opportunity_timing",
-              label: "Opportunity & Timing",
-              status: "caution",
-              reason: `Elevated downside volatility (${estLossPct}% est. drawdown) — stage entry across tranches instead of lump sum.`,
-            }
           : {
-              gateNumber: 5,
-              gateId: "opportunity_timing",
-              label: "Opportunity & Timing",
-              status: "pass",
-              reason: `Acceptable entry profile (${estLossPct}% modeled downside).`,
-            };
+            gateNumber: 5,
+            gateId: "opportunity_timing",
+            label: "Opportunity & Timing",
+            status: "pass",
+            reason: `Acceptable entry profile (${estLossPct}% modeled downside).`,
+          };
 
     const gates: DecisionGate[] = [gate1, gate2, gate3, gate4, gate5];
 
@@ -361,22 +368,22 @@ export class DecisionScoringService {
 
     const currentCategoryExposureUsd = isCrypto
       ? params.profile.portfolio.holdings
-          .filter((h) => /crypto|digital/i.test(h.assetClass))
-          .reduce((s, h) => s + h.marketValue, 0)
+        .filter((h) => /crypto|digital/i.test(h.assetClass))
+        .reduce((s, h) => s + h.marketValue, 0)
       : isCommodity
         ? params.profile.portfolio.holdings
-            .filter((h) => /commod/i.test(h.assetClass))
-            .reduce((s, h) => s + h.marketValue, 0)
+          .filter((h) => /commod/i.test(h.assetClass))
+          .reduce((s, h) => s + h.marketValue, 0)
         : currentLookThroughUsd;
 
     const concentrationCapHeadroomUsd = hardExclusion
       ? 0
       : Number(
-          Math.max(
-            0,
-            (applicableCapPct / 100) * totalValue - currentCategoryExposureUsd
-          ).toFixed(0)
-        );
+        Math.max(
+          0,
+          (applicableCapPct / 100) * totalValue - currentCategoryExposureUsd
+        ).toFixed(0)
+      );
 
     const criticalGateFailed =
       gate1.status === "fail" ||
@@ -485,6 +492,16 @@ export class DecisionScoringService {
       finalDecision = "Avoid";
     }
 
+    const oppCost = this.opportunityCost.compare({
+      profile: params.profile,
+      cashFlow,
+      lookThrough: ltReport,
+      symbol: upperSym,
+      proposedAmountUsd: params.proposedAmountUsd,
+      compositeResearchScore,
+      estimatedDownsideLossPct: estLossPct,
+    });
+
     return {
       investorName: params.profile.displayName,
       symbol: upperSym,
@@ -496,6 +513,8 @@ export class DecisionScoringService {
       gates,
       positionSizing,
       taxAndCostImpact,
+      opportunityCostAlternatives: oppCost.alternatives,
+      preferredAlternativeSummary: oppCost.preferredAlternativeSummary,
       finalDecision,
       overrideReason,
       suitabilityFlags: allFlags,
@@ -503,7 +522,7 @@ export class DecisionScoringService {
       projectedWeightPct: suitability.projectedWeightPct,
       projectedLookThroughWeightPct,
       calibrationNote:
-        "5 sequential gates execute before ranking; weights auto-normalize across supplied dimensions, Layer 9 models tax/wash-sale/slippage friction, and risk-budget sizing caps exposure by max loss, runway, and ETF look-through limits.",
+        "5 sequential gates execute before ranking; Layer 9 applies jurisdiction-specific tax/wash-sale rules, opportunity-cost benchmarks the trade against cash/debt/index alternatives, and risk-budget sizing caps exposure by max loss, runway, and ETF look-through limits.",
     };
   }
 }
