@@ -28,8 +28,11 @@ export function ApprovalDock({
   onDecide,
 }: ApprovalDockProps) {
   const [minimized, setMinimized] = useState(false);
-  const [choice, setChoice] = useState<ChoiceId>("approve");
-  const [note, setNote] = useState("");
+  const [draftState, setDraftState] = useState<{
+    approvalId: string;
+    choice: ChoiceId;
+    note: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const noteInputRef = useRef<HTMLInputElement>(null);
 
@@ -37,6 +40,19 @@ export function ApprovalDock({
 
   const active = approvals[0];
   const readOnly = role === "VIEWER";
+  const choice: ChoiceId =
+    draftState?.approvalId === active.id ? draftState.choice : "approve";
+  const note =
+    draftState?.approvalId === active.id ? draftState.note : "";
+
+  const setChoice = (nextChoice: ChoiceId) =>
+    setDraftState({ approvalId: active.id, choice: nextChoice, note });
+  const setNote = (nextNote: string) =>
+    setDraftState({ approvalId: active.id, choice, note: nextNote });
+
+  const willPaperExecute =
+    Boolean(active.executionSpec) && active.executionSpec?.kind !== "advisory_only";
+  const paperKindLabel = active.executionSpec?.kind.replace(/_/g, " ") ?? "";
 
   const handleSubmit = async (explicitDecision?: "approved" | "rejected") => {
     if (readOnly || submitting) return;
@@ -45,8 +61,7 @@ export function ApprovalDock({
     setSubmitting(true);
     try {
       await onDecide(active.id, decision, note.trim() || undefined);
-      setNote("");
-      setChoice("approve");
+      setDraftState(null);
     } finally {
       setSubmitting(false);
     }
@@ -133,8 +148,19 @@ export function ApprovalDock({
                   1
                 </span>
                 <span className="min-w-0 truncate">
-                  <span className="font-medium text-accent">(Recommended)</span>{" "}
-                  Approve preview — {active.sizingOrScope}
+                  {willPaperExecute ? (
+                    <>
+                      <span className="font-medium text-accent">
+                        Approve &amp; Paper-Execute ({paperKindLabel})
+                      </span>{" "}
+                      — {active.sizingOrScope}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-medium text-accent">(Preview)</span>{" "}
+                      Approve advisory record — {active.sizingOrScope}
+                    </>
+                  )}
                 </span>
               </button>
 

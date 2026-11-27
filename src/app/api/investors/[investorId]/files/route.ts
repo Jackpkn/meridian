@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getContainer } from "@/infrastructure/container";
 import { resolveRequestRole } from "@/infrastructure/http/role";
 
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB text/CSV/JSON limit
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ investorId: string }> }
@@ -15,7 +17,7 @@ export async function POST(
   }
 
   const { investorId } = await context.params;
-  const { investors, memory } = getContainer();
+  const { investors, memory, conversations } = getContainer();
   const profile = investors.findByIdOrSlug(investorId);
   if (!profile) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
@@ -28,8 +30,18 @@ export async function POST(
     const fd = await req.formData();
     const file = fd.get("file");
     if (file && typeof file === "object" && "text" in file && "name" in file) {
-      fileName = String((file as File).name);
-      content = await (file as File).text();
+      const f = file as File;
+      if (f.size > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          {
+            error: "PAYLOAD_TOO_LARGE",
+            message: `File exceeds the ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB upload limit.`,
+          },
+          { status: 413 }
+        );
+      }
+      fileName = String(f.name);
+      content = await f.text();
     }
   } else {
     const body = (await req.json()) as { fileName?: string; content?: string };
@@ -44,6 +56,37 @@ export async function POST(
     );
   }
 
+  if (Buffer.byteLength(content, "utf8") > MAX_UPLOAD_BYTES) {
+    return NextResponse.json(
+      {
+        error: "PAYLOAD_TOO_LARGE",
+        message: `File content exceeds the ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB upload limit.`,
+      },
+      { status: 413 }
+    );
+  }
+
+  if (content.includes("\u0000")) {
+    return NextResponse.json(
+      {
+        error: "UNSUPPORTED_MEDIA_TYPE",
+        message: "Binary files are not supported. Upload UTF-8 text, Markdown, CSV, or JSON files.",
+      },
+      { status: 400 }
+    );
+  }
+
   const saved = memory.saveUploadedFile(profile.slug, fileName, content);
+  conversations.appendAudit({
+    id: `aud_${Date.now()}_file`,
+    actorRole: role,
+    investorId: profile.investorId,
+    investorName: profile.displayName,
+    action: "file.uploaded",
+    category: "memory",
+    metadata: { path: saved.relativePath, byteSize: saved.byteSize },
+    createdAt: new Date().toISOString(),
+  });
+
   return NextResponse.json(saved, { status: 201 });
 }

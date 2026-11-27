@@ -3,6 +3,8 @@ import type { AdvisorRole, StreamEvent, ThreadLock } from "@/core/domain/convers
 import type { ThreadLockPort } from "@/core/ports/agent";
 
 const LOCK_TTL_MS = 120_000;
+const MAX_RETAINED_RUNS = 60;
+const MAX_EVENTS_PER_RUN = 2000;
 
 export class ThreadLockManager implements ThreadLockPort {
   private readonly locks = new Map<string, ThreadLock>();
@@ -59,11 +61,27 @@ export class ThreadLockManager implements ThreadLockPort {
       timestamp: new Date().toISOString(),
     };
     list.push(event);
+    if (list.length > MAX_EVENTS_PER_RUN) {
+      list.splice(0, list.length - MAX_EVENTS_PER_RUN);
+    }
+    // Refresh insertion order for bounded LRU eviction across runs
+    this.eventLog.delete(runId);
     this.eventLog.set(runId, list);
+    while (this.eventLog.size > MAX_RETAINED_RUNS) {
+      const oldestRunId = this.eventLog.keys().next().value;
+      if (!oldestRunId || oldestRunId === runId) break;
+      this.eventLog.delete(oldestRunId);
+    }
 
     const subs = this.listeners.get(runId);
     if (subs) {
-      for (const fn of subs) fn(event);
+      for (const fn of Array.from(subs)) {
+        try {
+          fn(event);
+        } catch {
+          // Isolate listener errors from other subscribers
+        }
+      }
     }
     return event;
   }

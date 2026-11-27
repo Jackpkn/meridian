@@ -24,6 +24,7 @@ export default function ActivityPage() {
     queryKey: ["audit-log"],
     queryFn: async () => {
       const res = await fetch("/api/audit");
+      if (!res.ok) throw new Error("Failed to load audit events");
       return res.json() as Promise<{ events: AuditEntry[] }>;
     },
   });
@@ -32,6 +33,7 @@ export default function ActivityPage() {
     queryKey: ["run-snapshots"],
     queryFn: async () => {
       const res = await fetch("/api/snapshots");
+      if (!res.ok) throw new Error("Failed to load run snapshots");
       return res.json() as Promise<{ snapshots: RunSnapshot[] }>;
     },
   });

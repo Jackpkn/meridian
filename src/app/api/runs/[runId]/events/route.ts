@@ -11,41 +11,65 @@ const TERMINAL_TYPES = new Set([
 ]);
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ runId: string }> }
 ) {
   const { runId } = await context.params;
   const { locks } = getContainer();
   const encoder = new TextEncoder();
 
+  let cleanupFn: (() => void) | null = null;
+
   const stream = new ReadableStream({
     start(controller) {
       let closed = false;
-      const send = (payload: unknown) => {
-        if (closed) return;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
-      };
-      const finish = () => {
+      let unsubscribe: (() => void) | null = null;
+
+      const cleanup = () => {
         if (closed) return;
         closed = true;
-        unsubscribe();
-        controller.close();
+        req.signal.removeEventListener("abort", cleanup);
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
+        }
+        try {
+          controller.close();
+        } catch {
+          // Controller already closed or errored
+        }
       };
+      cleanupFn = cleanup;
+
+      const send = (payload: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+        } catch {
+          cleanup();
+        }
+      };
+
+      req.signal.addEventListener("abort", cleanup, { once: true });
 
       const existing = locks.getEvents(runId);
       for (const evt of existing) {
         send(evt);
         if (TERMINAL_TYPES.has(evt.type)) {
-          closed = true;
-          controller.close();
+          cleanup();
           return;
         }
       }
 
-      const unsubscribe = locks.subscribe(runId, (evt) => {
+      if (closed) return;
+
+      unsubscribe = locks.subscribe(runId, (evt) => {
         send(evt);
-        if (TERMINAL_TYPES.has(evt.type)) finish();
+        if (TERMINAL_TYPES.has(evt.type)) cleanup();
       });
+    },
+    cancel() {
+      cleanupFn?.();
     },
   });
 

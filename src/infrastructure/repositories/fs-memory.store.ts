@@ -142,17 +142,27 @@ export class FsMemoryStore implements MemoryStorePort {
     relativePath: string
   ): { filePath: string; content: string; truncated: boolean } {
     const slug = safeSlug(investorSlug);
+    if (!slug) {
+      throw new Error("Invalid investor slug.");
+    }
     const cleaned = relativePath.replace(/^\/+/, "").replace(/\.\./g, "");
+    const investorDir = path.resolve(this.investorsRoot, slug);
+    const uploadsDir = path.resolve(this.dataDir, "uploads", slug);
+    const researchDir = path.resolve(this.dataDir, "research-history", slug);
+
+    const allowedRoots = [investorDir, uploadsDir, researchDir];
+    const isInsideAllowed = (candidate: string) =>
+      allowedRoots.some((root) => candidate.startsWith(`${root}${path.sep}`));
+
     const candidates = [
-      path.resolve(this.investorsRoot, slug, cleaned),
-      path.resolve(this.dataDir, "uploads", slug, cleaned),
-      path.resolve(this.dataDir, "uploads", slug, path.basename(cleaned)),
+      path.resolve(investorDir, cleaned),
+      path.resolve(uploadsDir, cleaned),
+      path.resolve(uploadsDir, path.basename(cleaned)),
+      path.resolve(researchDir, cleaned),
+      path.resolve(researchDir, path.basename(cleaned)),
     ];
     const resolved = candidates.find(
-      (p) =>
-        (p.startsWith(this.investorsRoot) || p.startsWith(this.dataDir)) &&
-        fs.existsSync(p) &&
-        fs.statSync(p).isFile()
+      (p) => isInsideAllowed(p) && fs.existsSync(p) && fs.statSync(p).isFile()
     );
     if (!resolved) {
       throw new Error(`Workspace file '${relativePath}' not found for '${slug}'.`);

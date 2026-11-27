@@ -22,9 +22,13 @@ export class JsonlConversationStore implements ConversationStorePort {
   private readonly playbooks: Playbook[] = [...DEFAULT_PLAYBOOKS];
   private readonly audit: AuditEntry[] = [];
   private readonly sessionsDir: string;
+  private readonly auditFilePath: string;
+  private readonly playbooksFilePath: string;
 
   constructor(investors: InvestorRepositoryPort, dataDir: string) {
     this.sessionsDir = path.join(dataDir, "sessions");
+    this.auditFilePath = path.join(dataDir, "audit-log.jsonl");
+    this.playbooksFilePath = path.join(dataDir, "playbooks.jsonl");
     this.seedDefaults(investors);
     this.hydrateFromDisk();
   }
@@ -115,6 +119,19 @@ export class JsonlConversationStore implements ConversationStorePort {
     this.threads.delete(threadId);
     this.messages.delete(threadId);
     this.toolExecs.delete(threadId);
+    for (const [aprId, apr] of this.approvals.entries()) {
+      if (apr.threadId === threadId) {
+        this.approvals.delete(aprId);
+      }
+    }
+    try {
+      const file = this.sessionFilePath(existing.investorId, threadId);
+      if (fs.existsSync(file)) {
+        fs.rmSync(file, { force: true });
+      }
+    } catch {
+      // Non-fatal in read-only environments
+    }
     return true;
   }
 
@@ -153,6 +170,10 @@ export class JsonlConversationStore implements ConversationStorePort {
 
   upsertApproval(approval: ApprovalRequest): void {
     this.approvals.set(approval.id, approval);
+    this.persistLine(approval.investorId, approval.threadId, {
+      type: "approval",
+      approval,
+    });
   }
 
   listPlaybooks(): Playbook[] {
@@ -160,7 +181,10 @@ export class JsonlConversationStore implements ConversationStorePort {
   }
 
   addPlaybook(playbook: Playbook): void {
-    this.playbooks.unshift(playbook);
+    const idx = this.playbooks.findIndex((p) => p.id === playbook.id);
+    if (idx >= 0) this.playbooks[idx] = playbook;
+    else this.playbooks.unshift(playbook);
+    this.appendJsonl(this.playbooksFilePath, playbook);
   }
 
   listAudit(limit = 50): AuditEntry[] {
@@ -170,54 +194,102 @@ export class JsonlConversationStore implements ConversationStorePort {
   appendAudit(entry: AuditEntry): void {
     this.audit.unshift(entry);
     if (this.audit.length > 300) this.audit.length = 300;
+    this.appendJsonl(this.auditFilePath, entry);
   }
 
-  private persistLine(investorId: string, threadId: string, payload: unknown): void {
+  private sessionFilePath(investorId: string, threadId: string): string {
+    return path.join(
+      this.sessionsDir,
+      investorId.replace(/[^a-zA-Z0-9_-]/g, "_"),
+      `${threadId.replace(/[^a-zA-Z0-9_-]/g, "_")}.jsonl`
+    );
+  }
+
+  private appendJsonl(filePath: string, payload: unknown): void {
     try {
-      const file = path.join(
-        this.sessionsDir,
-        investorId.replace(/[^a-zA-Z0-9_-]/g, "_"),
-        `${threadId.replace(/[^a-zA-Z0-9_-]/g, "_")}.jsonl`
-      );
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.appendFileSync(file, `${JSON.stringify(payload)}\n`, "utf8");
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.appendFileSync(filePath, `${JSON.stringify(payload)}\n`, "utf8");
     } catch {
       // Non-fatal in read-only environments
     }
   }
 
+  private persistLine(investorId: string, threadId: string, payload: unknown): void {
+    this.appendJsonl(this.sessionFilePath(investorId, threadId), payload);
+  }
+
   private hydrateFromDisk(): void {
-    if (!fs.existsSync(this.sessionsDir)) return;
-    for (const dir of fs.readdirSync(this.sessionsDir, { withFileTypes: true })) {
-      if (!dir.isDirectory()) continue;
-      const folder = path.join(this.sessionsDir, dir.name);
-      for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".jsonl"))) {
-        const lines = fs
-          .readFileSync(path.join(folder, file), "utf8")
-          .split("\n")
-          .filter(Boolean);
-        for (const line of lines) {
-          try {
-            const rec = JSON.parse(line) as {
-              type: string;
-              thread?: ResearchThread;
-              message?: ChatMessage;
-              exec?: ToolExecution;
-            };
-            if (rec.type === "thread" && rec.thread) {
-              this.threads.set(rec.thread.id, { ...rec.thread, activeLock: null });
-            } else if (rec.type === "message" && rec.message) {
-              const list = this.messages.get(rec.message.threadId) ?? [];
-              if (!list.some((m) => m.id === rec.message!.id)) list.push(rec.message);
-              this.messages.set(rec.message.threadId, list);
-            } else if (rec.type === "tool" && rec.exec) {
-              const list = this.toolExecs.get(rec.exec.threadId) ?? [];
-              if (!list.some((e) => e.id === rec.exec!.id)) list.push(rec.exec);
-              this.toolExecs.set(rec.exec.threadId, list);
+    if (fs.existsSync(this.sessionsDir)) {
+      for (const dir of fs.readdirSync(this.sessionsDir, { withFileTypes: true })) {
+        if (!dir.isDirectory()) continue;
+        const folder = path.join(this.sessionsDir, dir.name);
+        for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".jsonl"))) {
+          const lines = fs
+            .readFileSync(path.join(folder, file), "utf8")
+            .split("\n")
+            .filter(Boolean);
+          for (const line of lines) {
+            try {
+              const rec = JSON.parse(line) as {
+                type: string;
+                thread?: ResearchThread;
+                message?: ChatMessage;
+                exec?: ToolExecution;
+                approval?: ApprovalRequest;
+              };
+              if (rec.type === "thread" && rec.thread) {
+                this.threads.set(rec.thread.id, { ...rec.thread, activeLock: null });
+              } else if (rec.type === "message" && rec.message) {
+                const list = this.messages.get(rec.message.threadId) ?? [];
+                if (!list.some((m) => m.id === rec.message!.id)) list.push(rec.message);
+                this.messages.set(rec.message.threadId, list);
+              } else if (rec.type === "tool" && rec.exec) {
+                const list = this.toolExecs.get(rec.exec.threadId) ?? [];
+                const existingIdx = list.findIndex((e) => e.id === rec.exec!.id);
+                if (existingIdx >= 0) list[existingIdx] = rec.exec;
+                else list.push(rec.exec);
+                this.toolExecs.set(rec.exec.threadId, list);
+              } else if (rec.type === "approval" && rec.approval) {
+                this.approvals.set(rec.approval.id, rec.approval);
+              }
+            } catch {
+              // Skip malformed JSONL line
             }
-          } catch {
-            // Skip malformed JSONL line
           }
+        }
+      }
+    }
+
+    if (fs.existsSync(this.auditFilePath)) {
+      const lines = fs
+        .readFileSync(this.auditFilePath, "utf8")
+        .split("\n")
+        .filter(Boolean);
+      const parsed: AuditEntry[] = [];
+      for (const line of lines) {
+        try {
+          parsed.push(JSON.parse(line) as AuditEntry);
+        } catch {
+          // Skip malformed audit line
+        }
+      }
+      // Keep latest 300 entries in newest-first order
+      this.audit.splice(0, this.audit.length, ...parsed.slice(-300).reverse());
+    }
+
+    if (fs.existsSync(this.playbooksFilePath)) {
+      const lines = fs
+        .readFileSync(this.playbooksFilePath, "utf8")
+        .split("\n")
+        .filter(Boolean);
+      for (const line of lines) {
+        try {
+          const pb = JSON.parse(line) as Playbook;
+          const idx = this.playbooks.findIndex((p) => p.id === pb.id);
+          if (idx >= 0) this.playbooks[idx] = pb;
+          else this.playbooks.unshift(pb);
+        } catch {
+          // Skip malformed playbook line
         }
       }
     }

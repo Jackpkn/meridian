@@ -19,6 +19,7 @@ export default function PlaybooksPage() {
     queryKey: ["playbooks"],
     queryFn: async () => {
       const res = await fetch("/api/playbooks");
+      if (!res.ok) throw new Error("Failed to load playbooks");
       return res.json() as Promise<{ playbooks: Playbook[] }>;
     },
   });

@@ -41,6 +41,7 @@ export function OpportunityMonitorPanel() {
         liveMode ? `/api/monitor?live=true&t=${Date.now()}` : "/api/monitor",
         { cache: "no-store" }
       );
+      if (!res.ok) throw new Error("Failed to scan portfolio monitor");
       return res.json() as Promise<MonitorResponse>;
     },
   });

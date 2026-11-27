@@ -12,6 +12,7 @@ import {
   Sun,
   Users,
   MessageSquare,
+  X,
 } from "lucide-react";
 import type { AdvisorRole, ResearchThread } from "@/core/domain/conversation";
 import type { InvestorProfile } from "@/core/domain/investor";
@@ -28,9 +29,17 @@ interface SidebarProps {
   investors: InvestorSummaryItem[];
   runtimeProvider: string;
   onRefresh: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
-export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps) {
+export function Sidebar({
+  investors,
+  runtimeProvider,
+  onRefresh,
+  mobileOpen = false,
+  onCloseMobile,
+}: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, toggleTheme, role, setRole } = useUiStore();
@@ -75,13 +84,42 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
   ];
 
   return (
-    <aside className="hidden sm:flex w-64 shrink-0 flex-col justify-between border-r border-rule bg-linen/60 select-none">
+    <>
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          onClick={onCloseMobile}
+          className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-xs sm:hidden"
+        />
+      )}
+      <aside
+        className={cn(
+          "flex w-64 shrink-0 flex-col justify-between border-r border-rule bg-linen/95 sm:bg-linen/60 select-none transition-transform duration-200",
+          "fixed inset-y-0 left-0 z-50 sm:static sm:z-auto sm:translate-x-0",
+          mobileOpen ? "translate-x-0 shadow-xl" : "-translate-x-full sm:translate-x-0"
+        )}
+      >
       <div className="flex flex-col min-h-0 flex-1">
         {/* Brand Header */}
-        <div className="flex h-14 items-center border-b border-rule px-4">
-          <Link href="/investors" aria-label="Meridian" className="flex items-center">
+        <div className="flex h-14 items-center justify-between border-b border-rule px-4">
+          <Link
+            href="/investors"
+            aria-label="Meridian"
+            onClick={onCloseMobile}
+            className="flex items-center"
+          >
             <BrandLogo />
           </Link>
+          {mobileOpen && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+              className="rounded-lg p-1 text-muted-ink hover:bg-paper hover:text-ink sm:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Primary Nav */}
@@ -93,6 +131,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={onCloseMobile}
                 className={cn(
                   "flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors",
                   active
@@ -137,6 +176,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
                   <Link
                     key={profile.investorId}
                     href={targetHref}
+                    onClick={onCloseMobile}
                     className={cn(
                       "block rounded-xl px-3 py-2 text-xs transition-colors",
                       isSelected
@@ -179,6 +219,7 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
                     <Link
                       key={t.id}
                       href={href}
+                      onClick={onCloseMobile}
                       className={cn(
                         "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs truncate transition-colors",
                         active
@@ -224,5 +265,6 @@ export function Sidebar({ investors, runtimeProvider, onRefresh }: SidebarProps)
         </div>
       </div>
     </aside>
+    </>
   );
 }

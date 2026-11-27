@@ -1,6 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import Link from "next/link";
+import { Menu } from "lucide-react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -10,6 +12,7 @@ import {
 import type { CashFlowCapacity, InvestorProfile } from "@/core/domain/investor";
 import type { ResearchThread } from "@/core/domain/conversation";
 import { useUiStore } from "@/store/ui-store";
+import { BrandLogo } from "./brand-logo";
 import { Sidebar } from "./sidebar";
 
 export interface EnrichedInvestor {
@@ -39,6 +42,7 @@ export function useWorkspace() {
 function ShellBody({ children }: { children: React.ReactNode }) {
   const { theme } = useUiStore();
   const queryClient = useQueryClient();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -48,6 +52,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
     queryKey: ["investors-list"],
     queryFn: async () => {
       const res = await fetch("/api/investors");
+      if (!res.ok) throw new Error("Failed to load investors");
       return res.json() as Promise<{
         investors: EnrichedInvestor[];
         runtimeProvider: string;
@@ -74,8 +79,24 @@ function ShellBody({ children }: { children: React.ReactNode }) {
           investors={query.data?.investors ?? []}
           runtimeProvider={query.data?.runtimeProvider ?? "Meridian Runtime"}
           onRefresh={refresh}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
         />
         <main className="flex flex-1 min-w-0 flex-col overflow-hidden">
+          <div className="flex sm:hidden h-12 shrink-0 items-center justify-between border-b border-rule bg-linen/60 px-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="rounded-lg border border-rule bg-paper p-1.5 text-ink hover:bg-linen"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <Link href="/investors" aria-label="Meridian" className="flex items-center">
+              <BrandLogo />
+            </Link>
+            <div className="w-7" />
+          </div>
           {children}
         </main>
       </div>

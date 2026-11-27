@@ -384,14 +384,21 @@ export function ThreadWorkspace({ threadId }: { threadId: string }) {
       </div>
 
       {drawerOpen && (
-        <div className="w-96 shrink-0 hidden lg:block">
-          <InvestorDrawer
-            context={detail.context}
-            role={role}
-            onSaved={() => void query.refetch()}
-            onClose={toggleDrawer}
+        <>
+          <div
+            aria-hidden="true"
+            onClick={toggleDrawer}
+            className="fixed inset-0 z-30 bg-ink/35 backdrop-blur-xs lg:hidden"
           />
-        </div>
+          <div className="fixed inset-y-0 right-0 z-40 w-[min(92vw,24rem)] shadow-xl lg:static lg:z-auto lg:w-96 lg:shadow-none shrink-0">
+            <InvestorDrawer
+              context={detail.context}
+              role={role}
+              onSaved={() => void query.refetch()}
+              onClose={toggleDrawer}
+            />
+          </div>
+        </>
       )}
     </div>
   );
