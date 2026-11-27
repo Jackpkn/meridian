@@ -20,6 +20,7 @@ const LABELS: Record<string, string> = {
   fetch_company_fundamentals: "Fetched Audited SEC EDGAR XBRL Fundamentals",
   score_investment_decision: "Computed Configurable Research Score & Constraint Gate",
   knowledge_loop: "Logged / Evaluated Decision Outcomes & Calibration",
+  analyze_portfolio_lookthrough: "Computed ETF Look-Through Concentration & Risk Capacity",
   stage_portfolio_action: "Staged Portfolio Action for Explicit Human Approval",
 };
 
@@ -39,6 +40,7 @@ const RUNNING_LABELS: Record<string, string> = {
   fetch_company_fundamentals: "Fetching Audited SEC EDGAR XBRL Fundamentals…",
   score_investment_decision: "Computing Research Score & Constraint Gate…",
   knowledge_loop: "Updating / Evaluating Knowledge Loop…",
+  analyze_portfolio_lookthrough: "Computing ETF Look-Through Concentration & Risk Capacity…",
   stage_portfolio_action: "Staging Portfolio Action for Explicit Approval…",
 };
 

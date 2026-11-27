@@ -36,6 +36,7 @@ import { createCrossAssetDiscoveryTool } from "./tools/discover-cross-asset.tool
 import { createFundamentalsTool } from "./tools/fundamentals.tool";
 import { createKnowledgeGraphTool } from "./tools/knowledge-graph.tool";
 import { createKnowledgeLoopTool } from "./tools/knowledge-loop.tool";
+import { createLookThroughExposureTool } from "./tools/lookthrough-exposure.tool";
 import { createMacroDriversTool } from "./tools/macro-drivers.tool";
 import { createMarketPriceTool } from "./tools/market-price.tool";
 import { createPrimaryEvidenceTool } from "./tools/primary-evidence.tool";
@@ -171,6 +172,9 @@ export function getContainer(): AppContainer {
   );
   tools.registerFactory((investorId) =>
     createKnowledgeLoopTool(investorId, investors, knowledgeLoop)
+  );
+  tools.registerFactory((investorId) =>
+    createLookThroughExposureTool(investorId, investors, suitability)
   );
 
   const runtime = selectRuntime();

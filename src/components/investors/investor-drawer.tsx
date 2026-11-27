@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, X } from "lucide-react";
+import { AlertTriangle, Check, X } from "lucide-react";
 import type { InvestorContext } from "@/core/domain/investor";
 import type { AdvisorRole } from "@/core/domain/conversation";
+import { LookThroughExposureService } from "@/core/services/lookthrough-exposure.service";
 import { VisualBriefService } from "@/core/services/visual-brief.service";
 import { formatCurrency } from "@/lib/cn";
 import { Markdown } from "@/components/ui/markdown";
 import { GuardrailBars } from "@/components/workspace/visuals/guardrails-card";
 
 const visualBrief = new VisualBriefService();
+const lookThrough = new LookThroughExposureService();
 
 type DrawerTab = "profile" | "skills" | "memory";
 
@@ -29,6 +31,7 @@ export function InvestorDrawer({
   const [tab, setTab] = useState<DrawerTab>("profile");
   const [memoryDraft, setMemoryDraft] = useState(context.livingMemoryMarkdown);
   const [saving, setSaving] = useState(false);
+  const ltReport = lookThrough.analyze(context.profile, context.cashFlow);
 
   const handleSaveMemory = async () => {
     if (role === "VIEWER") return;
@@ -107,6 +110,36 @@ export function InvestorDrawer({
                 metrics={visualBrief.buildGuardrailMetrics(context)}
                 compact
               />
+            </div>
+
+            <div className="rounded-xl border border-rule bg-linen/25 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-muted-ink">
+                  Risk Tolerance vs. Capacity
+                </span>
+                <span className="rounded-full border border-rule bg-paper px-2 py-0.5 font-mono text-[10px] font-medium text-ink">
+                  Capacity: {ltReport.riskCapacity.financialRiskCapacity}
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-ink leading-relaxed">
+                {ltReport.riskCapacity.capacitySummary}
+              </p>
+              {ltReport.hiddenConcentrationAlerts.length > 0 && (
+                <div className="mt-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2 space-y-1">
+                  <div className="flex items-center gap-1 font-mono text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                    <span>Look-Through Concentration Alert</span>
+                  </div>
+                  {ltReport.hiddenConcentrationAlerts.map((a, idx) => (
+                    <p
+                      key={idx}
+                      className="text-[11px] text-amber-900 dark:text-amber-200 leading-snug"
+                    >
+                      {a}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>
