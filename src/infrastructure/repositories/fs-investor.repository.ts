@@ -14,6 +14,7 @@ import type {
 } from "@/core/ports/repositories";
 import { recalculatePortfolioWeights } from "@/core/services/paper-execution.service";
 import { SuitabilityService } from "@/core/services/suitability.service";
+import type { PostgresSyncBridge } from "@/infrastructure/db/postgres-sync.bridge";
 
 function readIfExists(filePath: string): string {
   return fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
@@ -33,7 +34,8 @@ export class FsInvestorRepository implements InvestorRepositoryPort {
     private readonly investorsRoot: string,
     private readonly dataDir: string,
     private readonly memoryStore: MemoryStorePort,
-    private readonly suitability: SuitabilityService
+    private readonly suitability: SuitabilityService,
+    private readonly pgSync?: PostgresSyncBridge
   ) {}
 
   listProfiles(): InvestorProfile[] {
@@ -104,6 +106,8 @@ export class FsInvestorRepository implements InvestorRepositoryPort {
       `${JSON.stringify(normalized, null, 2)}\n`,
       "utf8"
     );
+    const skillsMd = readIfExists(path.join(dir, "skills.md"));
+    this.pgSync?.syncInvestor(normalized, skillsMd);
     return normalized;
   }
 
@@ -252,6 +256,7 @@ export class FsInvestorRepository implements InvestorRepositoryPort {
     }
     if (!fs.existsSync(targetDir)) return false;
     fs.rmSync(targetDir, { recursive: true, force: true });
+    this.pgSync?.deleteInvestor(profile.investorId);
     return true;
   }
 

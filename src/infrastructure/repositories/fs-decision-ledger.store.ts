@@ -2,15 +2,20 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ResearchDecision } from "@/core/domain/knowledge-loop";
 import type { DecisionLedgerPort } from "@/core/ports/knowledge-loop";
+import type { PostgresSyncBridge } from "@/infrastructure/db/postgres-sync.bridge";
 
 /**
  * Persistent per-investor research decision & outcome ledger stored as JSONL
- * under `.meridian-data/research-history/<investorId>/decisions.jsonl`.
+ * under `.meridian-data/research-history/<investorId>/decisions.jsonl`
+ * (mirrored to PostgreSQL via Drizzle when `DATABASE_URL` is configured).
  */
 export class FsDecisionLedgerStore implements DecisionLedgerPort {
   private readonly dir: string;
 
-  constructor(dataDir: string) {
+  constructor(
+    dataDir: string,
+    private readonly pgSync?: PostgresSyncBridge
+  ) {
     this.dir = path.join(dataDir, "research-history");
   }
 
@@ -32,6 +37,7 @@ export class FsDecisionLedgerStore implements DecisionLedgerPort {
       existing.map((d) => JSON.stringify(d)).join("\n") + "\n",
       "utf8"
     );
+    this.pgSync?.syncDecision(decision);
   }
 
   listDecisions(investorId: string): ResearchDecision[] {

@@ -18,6 +18,7 @@ import { ClaudeAgentRuntime } from "./ai/claude-agent.runtime";
 import { DevilAdvocateCriticAdapter } from "./ai/devil-advocate-critic.adapter";
 import { GeminiAgentRuntime } from "./ai/gemini-agent.runtime";
 import { GeminiClaimExtractorAdapter } from "./ai/gemini-claim-extractor.adapter";
+import { PostgresSyncBridge } from "./db/postgres-sync.bridge";
 import { ThreadLockManager } from "./locks/thread-lock.manager";
 import { BinanceDerivativesAdapter } from "./market/binance-derivatives.adapter";
 import { FredMacroAdapter } from "./market/fred-macro.adapter";
@@ -113,13 +114,32 @@ export function getContainer(): AppContainer {
   const decisionScoring = new DecisionScoringService(suitability);
 
   if (!globalRef.meridianStores) {
+    const pgSync = new PostgresSyncBridge();
     const memory = new FsMemoryStore(investorsRoot, dataDir);
-    const investors = new FsInvestorRepository(investorsRoot, dataDir, memory, suitability);
-    const conversations = new JsonlConversationStore(investors, dataDir);
+    const investors = new FsInvestorRepository(
+      investorsRoot,
+      dataDir,
+      memory,
+      suitability,
+      pgSync
+    );
+    const conversations = new JsonlConversationStore(investors, dataDir, pgSync);
     const knowledgeGraph = new FileKnowledgeGraphStore(dataDir);
-    const decisionLedger = new FsDecisionLedgerStore(dataDir);
-    const snapshots = new FsRunSnapshotStore(dataDir);
+    const decisionLedger = new FsDecisionLedgerStore(dataDir, pgSync);
+    const snapshots = new FsRunSnapshotStore(dataDir, pgSync);
     const locks = new ThreadLockManager();
+
+    // Bootstrap-mirror seeded profiles into Postgres when DATABASE_URL is active
+    if (pgSync.enabled) {
+      for (const p of investors.listProfiles()) {
+        const ctx = investors.loadContext(p.investorId);
+        pgSync.syncInvestor(p, ctx?.skillsMarkdown ?? "");
+      }
+      for (const t of conversations.listThreads()) {
+        pgSync.syncThread(t);
+      }
+    }
+
     globalRef.meridianStores = {
       memory,
       investors,

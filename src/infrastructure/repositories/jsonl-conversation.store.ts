@@ -12,6 +12,7 @@ import type {
   ConversationStorePort,
   InvestorRepositoryPort,
 } from "@/core/ports/repositories";
+import type { PostgresSyncBridge } from "@/infrastructure/db/postgres-sync.bridge";
 import { DEFAULT_PLAYBOOKS } from "./default-playbooks";
 
 export class JsonlConversationStore implements ConversationStorePort {
@@ -25,7 +26,11 @@ export class JsonlConversationStore implements ConversationStorePort {
   private readonly auditFilePath: string;
   private readonly playbooksFilePath: string;
 
-  constructor(investors: InvestorRepositoryPort, dataDir: string) {
+  constructor(
+    investors: InvestorRepositoryPort,
+    dataDir: string,
+    private readonly pgSync?: PostgresSyncBridge
+  ) {
     this.sessionsDir = path.join(dataDir, "sessions");
     this.auditFilePath = path.join(dataDir, "audit-log.jsonl");
     this.playbooksFilePath = path.join(dataDir, "playbooks.jsonl");
@@ -98,6 +103,7 @@ export class JsonlConversationStore implements ConversationStorePort {
     this.threads.set(thread.id, thread);
     this.messages.set(thread.id, []);
     this.persistLine(investorId, thread.id, { type: "thread", thread });
+    this.pgSync?.syncThread(thread);
     return thread;
   }
 
@@ -110,6 +116,7 @@ export class JsonlConversationStore implements ConversationStorePort {
     const updated: ResearchThread = { ...current, ...patch };
     this.threads.set(threadId, updated);
     this.persistLine(updated.investorId, threadId, { type: "thread", thread: updated });
+    this.pgSync?.syncThread(updated);
     return updated;
   }
 
@@ -132,6 +139,7 @@ export class JsonlConversationStore implements ConversationStorePort {
     } catch {
       // Non-fatal in read-only environments
     }
+    this.pgSync?.deleteThread(threadId);
     return true;
   }
 
@@ -144,6 +152,7 @@ export class JsonlConversationStore implements ConversationStorePort {
     list.push(message);
     this.messages.set(message.threadId, list);
     this.persistLine(investorId, message.threadId, { type: "message", message });
+    this.pgSync?.syncMessage(investorId, message);
   }
 
   listToolExecutions(threadId: string): ToolExecution[] {
@@ -174,6 +183,7 @@ export class JsonlConversationStore implements ConversationStorePort {
       type: "approval",
       approval,
     });
+    this.pgSync?.syncApproval(approval);
   }
 
   listPlaybooks(): Playbook[] {
@@ -185,6 +195,7 @@ export class JsonlConversationStore implements ConversationStorePort {
     if (idx >= 0) this.playbooks[idx] = playbook;
     else this.playbooks.unshift(playbook);
     this.appendJsonl(this.playbooksFilePath, playbook);
+    this.pgSync?.syncPlaybook(playbook);
   }
 
   listAudit(limit = 50): AuditEntry[] {
@@ -195,6 +206,7 @@ export class JsonlConversationStore implements ConversationStorePort {
     this.audit.unshift(entry);
     if (this.audit.length > 300) this.audit.length = 300;
     this.appendJsonl(this.auditFilePath, entry);
+    this.pgSync?.syncAudit(entry);
   }
 
   private sessionFilePath(investorId: string, threadId: string): string {

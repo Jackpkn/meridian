@@ -155,3 +155,43 @@ export const runSnapshots = pgTable(
   },
   (t) => [index("snapshots_investor_idx").on(t.investorId)]
 );
+
+export const threadMessages = pgTable(
+  "thread_messages",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => researchThreads.id, { onDelete: "cascade" }),
+    investorId: text("investor_id").notNull(),
+    role: text("role").notNull(),
+    payloadJson: jsonb("payload_json").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("messages_thread_idx").on(t.threadId)]
+);
+
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => researchThreads.id, { onDelete: "cascade" }),
+    investorId: text("investor_id").notNull(),
+    state: text("state").notNull(),
+    actionTitle: text("action_title").notNull(),
+    payloadJson: jsonb("payload_json").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("approvals_thread_idx").on(t.threadId)]
+);
+
+export const playbooks = pgTable("playbooks", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  category: text("category").notNull(),
+  description: text("description").notNull(),
+  template: text("template").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

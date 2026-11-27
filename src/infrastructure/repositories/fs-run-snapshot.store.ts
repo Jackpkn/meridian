@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { RunSnapshot } from "@/core/domain/run-snapshot";
 import type { RunSnapshotStorePort } from "@/core/ports/snapshots";
+import type { PostgresSyncBridge } from "@/infrastructure/db/postgres-sync.bridge";
 
 /**
  * Append-only immutable JSONL store for point-in-time research run snapshots.
@@ -11,13 +12,17 @@ import type { RunSnapshotStorePort } from "@/core/ports/snapshots";
 export class FsRunSnapshotStore implements RunSnapshotStorePort {
   private readonly filePath: string;
 
-  constructor(dataDir: string) {
+  constructor(
+    dataDir: string,
+    private readonly pgSync?: PostgresSyncBridge
+  ) {
     fs.mkdirSync(dataDir, { recursive: true });
     this.filePath = path.join(dataDir, "run-snapshots.jsonl");
   }
 
   appendSnapshot(snapshot: RunSnapshot): void {
     fs.appendFileSync(this.filePath, `${JSON.stringify(snapshot)}\n`, "utf-8");
+    this.pgSync?.syncSnapshot(snapshot);
   }
 
   listSnapshots(limit = 60): RunSnapshot[] {
