@@ -27,11 +27,11 @@
     "totalValue": 3450000,
     "liquidCash": 260000,
     "holdings": [
-      { "symbol": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "assetClass": "Fixed Income", "marketValue": 980000, "weightPct": 28.4 },
-      { "symbol": "SCHP", "name": "Schwab U.S. TIPS ETF", "assetClass": "Inflation-Linked", "marketValue": 620000, "weightPct": 18.0 },
-      { "symbol": "SCHD", "name": "Schwab U.S. Dividend Equity ETF", "assetClass": "US Equity", "marketValue": 780000, "weightPct": 22.6 },
-      { "symbol": "GLD", "name": "SPDR Gold Shares", "assetClass": "Commodities", "marketValue": 430000, "weightPct": 12.5 },
-      { "symbol": "VTEB", "name": "Vanguard Tax-Exempt Bond ETF", "assetClass": "Fixed Income", "marketValue": 380000, "weightPct": 11.0 },
+      { "symbol": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "assetClass": "Fixed Income", "marketValue": 980000, "weightPct": 28.4, "shares": 9740, "costBasisUsd": 977200, "acquiredAt": "2024-06-15", "expenseRatioBps": 9 },
+      { "symbol": "SCHP", "name": "Schwab U.S. TIPS ETF", "assetClass": "Inflation-Linked", "marketValue": 620000, "weightPct": 18.0, "shares": 11720, "costBasisUsd": 608500, "acquiredAt": "2023-11-10", "expenseRatioBps": 3 },
+      { "symbol": "SCHD", "name": "Schwab U.S. Dividend Equity ETF", "assetClass": "US Equity", "marketValue": 780000, "weightPct": 22.6, "shares": 27400, "costBasisUsd": 642000, "acquiredAt": "2022-08-20", "expenseRatioBps": 6 },
+      { "symbol": "GLD", "name": "SPDR Gold Shares", "assetClass": "Commodities", "marketValue": 430000, "weightPct": 12.5, "shares": 1765, "costBasisUsd": 348000, "acquiredAt": "2024-02-12", "expenseRatioBps": 40 },
+      { "symbol": "VTEB", "name": "Vanguard Tax-Exempt Bond ETF", "assetClass": "Fixed Income", "marketValue": 380000, "weightPct": 11.0, "shares": 7560, "costBasisUsd": 374500, "acquiredAt": "2023-05-04", "expenseRatioBps": 5 },
       { "symbol": "CASH", "name": "Treasury Money Market", "assetClass": "Cash", "marketValue": 260000, "weightPct": 7.5 }
     ]
   },
@@ -41,6 +41,12 @@
     "maxCommoditiesPct": 15,
     "maxCryptoPct": 0,
     "exclusions": ["crypto", "high_yield_junk", "options", "leverage"]
+  },
+  "taxProfile": {
+    "filingJurisdiction": "US",
+    "shortTermCapGainsPct": 35,
+    "longTermCapGainsPct": 20,
+    "recentLossSales": []
   },
   "nextReviewTrigger": "10Y US Real Yield moves > 35 bps in 30 days or GLD drops > 6%"
 }

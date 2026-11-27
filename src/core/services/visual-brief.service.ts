@@ -11,7 +11,11 @@ import type {
   PriceCatalystMarker,
   PriceSparklineVisual,
 } from "../domain/visuals";
-import type { DecisionGate, PositionSizingPlan } from "../domain/decision";
+import type {
+  DecisionGate,
+  PositionSizingPlan,
+  TaxAndCostImpact,
+} from "../domain/decision";
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val && typeof val === "object" && !Array.isArray(val)
@@ -202,6 +206,9 @@ export class VisualBriefService {
           typeof obj.overrideReason === "string" ? obj.overrideReason : null,
         gates: obj.gates as DecisionGate[],
         positionSizing: obj.positionSizing as PositionSizingPlan,
+        ...(obj.taxAndCostImpact
+          ? { taxAndCostImpact: obj.taxAndCostImpact as TaxAndCostImpact }
+          : {}),
       };
     }
     return undefined;

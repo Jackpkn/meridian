@@ -52,6 +52,17 @@ export function createDecisionScoringTool(
           description:
             "Optional max acceptable single-position loss as % of total portfolio (defaults by investor risk profile).",
         },
+        action: {
+          type: "string",
+          enum: ["buy", "sell", "rebalance"],
+          description:
+            "Trade direction for Layer 9 tax, STCG/LTCG cost-basis drag, and 30-day wash-sale checks (default: 'buy').",
+        },
+        expense_ratio_bps: {
+          type: "number",
+          description:
+            "Optional annual ETF/fund expense ratio in basis points (e.g. 9 for 0.09%).",
+        },
       },
       required: ["symbol", "proposed_amount_usd", "factor_scores_json"],
     },
@@ -78,6 +89,12 @@ export function createDecisionScoringTool(
         }
       }
 
+      const rawAction = typeof args.action === "string" ? args.action : undefined;
+      const action =
+        rawAction === "buy" || rawAction === "sell" || rawAction === "rebalance"
+          ? rawAction
+          : undefined;
+
       return scoringService.evaluate({
         profile,
         symbol: String(args.symbol || "UNSPECIFIED"),
@@ -92,6 +109,11 @@ export function createDecisionScoringTool(
         maxPortfolioLossPct:
           typeof args.max_portfolio_loss_pct === "number"
             ? args.max_portfolio_loss_pct
+            : undefined,
+        action,
+        expenseRatioBps:
+          typeof args.expense_ratio_bps === "number"
+            ? args.expense_ratio_bps
             : undefined,
       });
     },

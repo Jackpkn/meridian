@@ -6,6 +6,7 @@ import type {
 import type { InvestorProfile } from "../domain/investor";
 import { LookThroughExposureService } from "./lookthrough-exposure.service";
 import { SuitabilityService } from "./suitability.service";
+import { TaxCostService } from "./tax-cost.service";
 
 /**
  * Starting institutional factor weights (illustrative defaults; dynamically re-normalized
@@ -60,7 +61,8 @@ function defaultMaxPositionLossPct(riskProfile: string): number {
 export class DecisionScoringService {
   constructor(
     private readonly suitability = new SuitabilityService(),
-    private readonly lookThrough = new LookThroughExposureService()
+    private readonly lookThrough = new LookThroughExposureService(),
+    private readonly taxCost = new TaxCostService()
   ) {}
 
   evaluate(params: {
@@ -73,6 +75,8 @@ export class DecisionScoringService {
     estimatedDownsideLossPct?: number;
     maxPortfolioLossPct?: number;
     dataQualityWarnings?: string[];
+    action?: "buy" | "sell" | "rebalance";
+    expenseRatioBps?: number;
   }): DecisionScoreCard {
     const cleanScores: Record<string, number> = {};
     for (const [key, val] of Object.entries(params.factorScores)) {
@@ -285,9 +289,22 @@ export class DecisionScoringService {
           defaultDownsideLossPct(suitability.assetClass, upperSym)
       )
     );
+    const taxAndCostImpact = this.taxCost.evaluateTradeCosts({
+      profile: params.profile,
+      symbol: upperSym,
+      action: params.action ?? "buy",
+      amountUsd: params.proposedAmountUsd,
+      assetClass: suitability.assetClass,
+      expenseRatioBps: params.expenseRatioBps,
+    });
+
     const expensiveValuation = valScore !== undefined && valScore < 45;
     const volatileOrWeakTiming =
       (momScore !== undefined && momScore < 50) || estLossPct >= 25;
+    const hasTaxFrictionCaution =
+      Boolean(taxAndCostImpact.washSaleWarning) ||
+      (taxAndCostImpact.holdingPeriodStatus === "short_term" &&
+        taxAndCostImpact.immediateFrictionPct >= 4);
 
     const gate5: DecisionGate = expensiveValuation
       ? {
@@ -297,21 +314,31 @@ export class DecisionScoringService {
           status: "caution",
           reason: `Valuation score (${valScore}/100) indicates limited margin of safety — wait for better entry or stage gradually.`,
         }
-      : volatileOrWeakTiming
+      : hasTaxFrictionCaution
         ? {
             gateNumber: 5,
             gateId: "opportunity_timing",
             label: "Opportunity & Timing",
             status: "caution",
-            reason: `Elevated downside volatility (${estLossPct}% est. drawdown) — stage entry across tranches instead of lump sum.`,
+            reason:
+              taxAndCostImpact.washSaleWarning ??
+              `High short-term tax/execution friction (${taxAndCostImpact.immediateFrictionPct}% of trade) — consider waiting for LTCG eligibility or staging.`,
           }
-        : {
-            gateNumber: 5,
-            gateId: "opportunity_timing",
-            label: "Opportunity & Timing",
-            status: "pass",
-            reason: `Acceptable entry profile (${estLossPct}% modeled downside).`,
-          };
+        : volatileOrWeakTiming
+          ? {
+              gateNumber: 5,
+              gateId: "opportunity_timing",
+              label: "Opportunity & Timing",
+              status: "caution",
+              reason: `Elevated downside volatility (${estLossPct}% est. drawdown) — stage entry across tranches instead of lump sum.`,
+            }
+          : {
+              gateNumber: 5,
+              gateId: "opportunity_timing",
+              label: "Opportunity & Timing",
+              status: "pass",
+              reason: `Acceptable entry profile (${estLossPct}% modeled downside).`,
+            };
 
     const gates: DecisionGate[] = [gate1, gate2, gate3, gate4, gate5];
 
@@ -429,6 +456,9 @@ export class DecisionScoringService {
     if (lookThroughBreached && !directCapBreached) {
       allFlags.push(gate4.reason);
     }
+    if (taxAndCostImpact.washSaleWarning) {
+      allFlags.push(taxAndCostImpact.washSaleWarning);
+    }
 
     let finalDecision: DecisionScoreCard["finalDecision"] = "No Action";
     let overrideReason: string | null = null;
@@ -465,6 +495,7 @@ export class DecisionScoringService {
       researchSignal,
       gates,
       positionSizing,
+      taxAndCostImpact,
       finalDecision,
       overrideReason,
       suitabilityFlags: allFlags,
@@ -472,7 +503,7 @@ export class DecisionScoringService {
       projectedWeightPct: suitability.projectedWeightPct,
       projectedLookThroughWeightPct,
       calibrationNote:
-        "5 sequential gates execute before ranking; weights auto-normalize across supplied dimensions and risk-budget sizing caps exposure by max loss, runway, and ETF look-through limits.",
+        "5 sequential gates execute before ranking; weights auto-normalize across supplied dimensions, Layer 9 models tax/wash-sale/slippage friction, and risk-budget sizing caps exposure by max loss, runway, and ETF look-through limits.",
     };
   }
 }

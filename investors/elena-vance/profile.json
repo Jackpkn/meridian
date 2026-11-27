@@ -29,12 +29,12 @@
     "totalValue": 860000,
     "liquidCash": 62000,
     "holdings": [
-      { "symbol": "QQQM", "name": "Invesco NASDAQ 100 ETF", "assetClass": "US Equity", "marketValue": 240000, "weightPct": 27.9 },
-      { "symbol": "NVDA", "name": "NVIDIA Corp", "assetClass": "Single Stock", "marketValue": 215000, "weightPct": 25.0 },
-      { "symbol": "BTC", "name": "Bitcoin Spot", "assetClass": "Digital Assets", "marketValue": 118000, "weightPct": 13.7 },
-      { "symbol": "ETH", "name": "Ethereum Spot", "assetClass": "Digital Assets", "marketValue": 45000, "weightPct": 5.2 },
-      { "symbol": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "assetClass": "Fixed Income", "marketValue": 110000, "weightPct": 12.8 },
-      { "symbol": "IAU", "name": "iShares Gold Trust", "assetClass": "Commodities", "marketValue": 70000, "weightPct": 8.1 },
+      { "symbol": "QQQM", "name": "Invesco NASDAQ 100 ETF", "assetClass": "US Equity", "marketValue": 240000, "weightPct": 27.9, "shares": 1120, "costBasisUsd": 182000, "acquiredAt": "2023-09-18", "expenseRatioBps": 15 },
+      { "symbol": "NVDA", "name": "NVIDIA Corp", "assetClass": "Single Stock", "marketValue": 215000, "weightPct": 25.0, "shares": 1580, "costBasisUsd": 124000, "acquiredAt": "2025-03-10", "expenseRatioBps": 0 },
+      { "symbol": "BTC", "name": "Bitcoin Spot", "assetClass": "Digital Assets", "marketValue": 118000, "weightPct": 13.7, "shares": 1.24, "costBasisUsd": 82000, "acquiredAt": "2024-04-22", "expenseRatioBps": 0 },
+      { "symbol": "ETH", "name": "Ethereum Spot", "assetClass": "Digital Assets", "marketValue": 45000, "weightPct": 5.2, "shares": 13.8, "costBasisUsd": 41000, "acquiredAt": "2025-01-14", "expenseRatioBps": 0 },
+      { "symbol": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "assetClass": "Fixed Income", "marketValue": 110000, "weightPct": 12.8, "shares": 1094, "costBasisUsd": 109700, "acquiredAt": "2025-06-01", "expenseRatioBps": 9 },
+      { "symbol": "IAU", "name": "iShares Gold Trust", "assetClass": "Commodities", "marketValue": 70000, "weightPct": 8.1, "shares": 1410, "costBasisUsd": 56500, "acquiredAt": "2024-07-08", "expenseRatioBps": 25 },
       { "symbol": "CASH", "name": "High-Yield Cash Reserve", "assetClass": "Cash", "marketValue": 62000, "weightPct": 7.2 }
     ]
   },
@@ -44,6 +44,12 @@
     "maxCommoditiesPct": 15,
     "maxCryptoPct": 20,
     "exclusions": ["margin_borrowing", "illiquid_altcoins", "tobacco"]
+  },
+  "taxProfile": {
+    "filingJurisdiction": "US",
+    "shortTermCapGainsPct": 35,
+    "longTermCapGainsPct": 15,
+    "recentLossSales": []
   },
   "nextReviewTrigger": "NVDA exceeds 25% weight or Gold (IAU) moves > 5% in 5 sessions"
 }

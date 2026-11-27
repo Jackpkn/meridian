@@ -101,6 +101,17 @@ export function DecisionGatesCard({ data }: { data: DecisionGatesVisual }) {
                 : "Do not enter"}
           </span>
         </div>
+        {data.taxAndCostImpact && (
+          <div className="border-t border-rule/60 pt-1.5 font-mono text-[10.5px] text-muted-ink">
+            <span className="font-medium text-ink">Layer 9 Tax &amp; Cost: </span>
+            <span>{data.taxAndCostImpact.summary}</span>
+            {data.taxAndCostImpact.washSaleWarning && (
+              <div className="mt-1 text-amber-800 dark:text-amber-300">
+                {data.taxAndCostImpact.washSaleWarning}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   DecisionGateSchema,
   PositionSizingPlanSchema,
+  TaxAndCostImpactSchema,
 } from "./decision";
 
 export const PriceChartPointSchema = z.object({
@@ -132,6 +133,7 @@ export const DecisionGatesVisualSchema = z.object({
   overrideReason: z.string().nullable(),
   gates: z.array(DecisionGateSchema),
   positionSizing: PositionSizingPlanSchema,
+  taxAndCostImpact: TaxAndCostImpactSchema.optional(),
 });
 
 export type DecisionGatesVisual = z.infer<typeof DecisionGatesVisualSchema>;
