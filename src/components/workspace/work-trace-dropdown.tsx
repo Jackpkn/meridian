@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import type { ToolExecution } from "@/core/domain/conversation";
 import { ThinkingBlock } from "./thinking-block";
 import { getToolLabel, ToolStepCard } from "./tool-step-card";
@@ -28,7 +28,12 @@ interface WorkTraceDropdownProps {
 function formatDuration(totalMs: number): string {
   if (totalMs <= 0) return "";
   if (totalMs < 1000) return `${totalMs}ms`;
-  return `${(totalMs / 1000).toFixed(1)}s`;
+  const secs = totalMs / 1000;
+  if (secs < 10) return `${secs.toFixed(1)}s`;
+  if (secs < 60) return `${Math.round(secs)}s`;
+  const mins = Math.floor(secs / 60);
+  const remSecs = Math.round(secs % 60);
+  return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`;
 }
 
 function getActiveStatusLabel(items: TraceStepItem[]): string {
@@ -79,36 +84,42 @@ export function WorkTraceDropdown({
     );
   }
 
-  const headerTitle = isLive
-    ? `Working · ${getActiveStatusLabel(items)}`
-    : `Worked${durationLabel ? ` (${durationLabel})` : ""}${countParts.length > 0 ? ` · ${countParts.join(", ")}` : ""}`;
+  const primaryLabel = isLive
+    ? isConnectingOnly
+      ? "Connecting to model…"
+      : `Working · ${getActiveStatusLabel(items)}`
+    : durationLabel
+      ? `Worked for ${durationLabel}`
+      : "Worked";
 
   return (
-    <div className="rounded-xl border border-rule/80 bg-linen/25">
+    <div className="py-0.5">
       <button
         type="button"
         disabled={isConnectingOnly}
         onClick={() => !isConnectingOnly && setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-xs text-muted-ink hover:text-ink transition-colors disabled:cursor-default disabled:hover:text-muted-ink"
+        aria-expanded={!isConnectingOnly ? open : undefined}
+        className="group inline-flex max-w-full items-center gap-1.5 text-[13px] text-muted-ink hover:text-ink transition-colors disabled:cursor-default disabled:hover:text-muted-ink"
       >
-        <span className="flex items-center gap-2 min-w-0">
-          {isLive ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-ink" />
-          ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          )}
-          <span className="font-medium truncate text-left">{headerTitle}</span>
-        </span>
+        {isLive && (
+          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-accent" />
+        )}
+        <span className="truncate font-normal">{primaryLabel}</span>
         {!isConnectingOnly &&
           (open ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" />
           ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" />
           ))}
+        {!isLive && countParts.length > 0 && (
+          <span className="ml-1 text-xs text-muted-ink/75 truncate">
+            {countParts.join(" · ")}
+          </span>
+        )}
       </button>
 
       {open && !isConnectingOnly && (
-        <div className="border-t border-rule/70 px-3 py-2.5 space-y-2">
+        <div className="mt-2 ml-1.5 border-l border-rule/80 pl-3.5 space-y-2">
           {items.map((item) =>
             item.kind === "thought" ? (
               <ThinkingBlock

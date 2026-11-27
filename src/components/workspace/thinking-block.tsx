@@ -54,11 +54,11 @@ export function ThinkingBlock({
       </button>
 
       {open && hasDetails && (
-        <div className="mt-1.5 rounded-xl border border-rule/80 bg-linen/30 px-3.5 py-2.5 space-y-2 text-xs text-muted-ink leading-relaxed">
+        <div className="mt-1.5 ml-1.5 border-l border-rule/70 pl-3 py-0.5 space-y-2 text-xs text-muted-ink leading-relaxed">
           {bodyBlocks.map((block, idx) => (
             <div
               key={idx}
-              className={idx > 0 ? "border-t border-rule/60 pt-2" : ""}
+              className={idx > 0 ? "border-t border-rule/50 pt-2" : ""}
             >
               <Markdown content={block} />
             </div>
