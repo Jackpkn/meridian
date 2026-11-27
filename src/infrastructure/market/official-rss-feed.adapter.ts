@@ -325,22 +325,23 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
     for (const item of rawItems.slice(0, 20)) {
       const rawTitle = stripHtml(item.title);
       if (!rawTitle) continue;
-      // Extract true publisher domain from `<source url="https://www.reuters.com">` so
-      // EvidenceAuditService classifies by actual publisher rather than news.google.com.
+      // Extract true publisher domain from `<source url="https://www.reuters.com">` for authority scoring,
+      // while preserving the REAL clickable item link so clicking the citation opens the live article (never 404).
       const sourceObj = item.source as Record<string, unknown> | undefined;
       const sourceUrl =
         sourceObj && typeof sourceObj["@_url"] === "string"
           ? sourceObj["@_url"].trim()
           : "";
+      let publisherDomain: string | undefined;
+      if (sourceUrl) {
+        try {
+          publisherDomain = new URL(sourceUrl).hostname.toLowerCase().replace(/^www\./, "");
+        } catch {
+          publisherDomain = undefined;
+        }
+      }
       const itemLink = extractLink(item);
-      const publisherSlug = rawTitle
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .slice(0, 48);
-      const resolvedUrl = sourceUrl
-        ? `${sourceUrl.replace(/\/+$/, "")}/wire/${publisherSlug}`
-        : itemLink;
-      if (!resolvedUrl) continue;
+      if (!itemLink) continue;
 
       const rawDate = item.pubDate ?? item.published;
       const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
@@ -352,13 +353,14 @@ export class OfficialRssFeedAdapter implements PrimaryFeedPort {
       ).sanitizedText;
 
       out.push({
-        url: resolvedUrl,
+        url: itemLink,
         title,
         text,
         publishedAt: Number.isNaN(parsedMs)
           ? undefined
           : new Date(parsedMs).toISOString(),
         sourceName: "Google News Domain-Scoped Wire RSS",
+        ...(publisherDomain ? { publisherDomain } : {}),
       });
     }
     return out;

@@ -234,11 +234,18 @@ export class VisualBriefService {
       if (toolName !== "fetch_primary_evidence") continue;
       const obj = asRecord(output);
       const lineages = Array.isArray(obj?.lineages) ? obj.lineages : [];
-      for (const raw of lineages) {
-        const l = asRecord(raw);
-        if (!l) continue;
+      const scoredLineages = lineages
+        .map((raw) => asRecord(raw))
+        .filter((l): l is Record<string, unknown> => Boolean(l))
+        .sort((a, b) => toNum(b.bm25Score, 0) - toNum(a.bm25Score, 0));
+
+      for (const l of scoredLineages) {
         const auth = l.authority;
         if (auth !== "primary_official" && auth !== "reputable_secondary") {
+          continue;
+        }
+        // Filter out unrelated official releases (e.g. consumer leasing notices pinned onto a Gold chart)
+        if (typeof l.bm25Score === "number" && l.bm25Score <= 0) {
           continue;
         }
         const date = extractIsoDate(l.publishedAt);

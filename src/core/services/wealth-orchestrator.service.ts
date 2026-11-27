@@ -578,13 +578,13 @@ export class WealthOrchestratorService {
         unverifiedCount: verification.unverifiedClaims.length,
         criticVerdict: verification.criticReview?.verdict ?? null,
         dataQualityWarnings: verification.dataQualityWarnings,
-        answerExcerpt: (finalText || "").replace(/[#*`]/g, "").slice(0, 220),
+        answerExcerpt: (safeFinalText || "").replace(/[#*`]/g, "").slice(0, 220),
       });
       this.deps.memory.appendMemory({
         investorSlug,
         section: "session_short_term",
         threadId,
-        noteText: `Q: "${prompt.slice(0, 120)}" -> ${finalText.replace(/[#*`]/g, "").slice(0, 140)}`,
+        noteText: `Q: "${prompt.slice(0, 120)}" -> ${safeFinalText.replace(/[#*`]/g, "").slice(0, 140)}`,
         actorLabel: params.role,
       });
       this.deps.conversations.updateThread(threadId, {

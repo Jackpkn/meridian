@@ -117,6 +117,7 @@ export const RawFeedArticleSchema = z.object({
   text: z.string().default(""),
   publishedAt: z.string().optional(),
   sourceName: z.string().optional(),
+  publisherDomain: z.string().optional(),
 });
 
 export type RawFeedArticle = z.infer<typeof RawFeedArticleSchema>;
@@ -193,6 +194,7 @@ export const MarketImpactResultSchema = z.object({
   ),
   totalDollarImpactUsd: z.number(),
   totalPortfolioImpactPct: z.number(),
+  postImpactWeightPct: z.number().optional(),
   dipBuyHeadroomUsd: z.number(),
   emergencyRunwayMonths: z.number(),
   monthlyInvestableSurplusUsd: z.number(),

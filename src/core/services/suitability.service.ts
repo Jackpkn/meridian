@@ -211,6 +211,10 @@ export class SuitabilityService {
       (s, h) => s + h.postMoveValueUsd,
       0
     );
+    const postImpactTotalPortfolioUsd = Math.max(1, totalValue + totalDollarImpactUsd);
+    const postImpactWeightPct = Number(
+      ((currentExposedUsd / postImpactTotalPortfolioUsd) * 100).toFixed(2)
+    );
     const capPct = isCrypto
       ? profile.constraints.maxCryptoPct
       : isCommodity
@@ -246,6 +250,7 @@ export class SuitabilityService {
       matchingHoldings,
       totalDollarImpactUsd,
       totalPortfolioImpactPct,
+      postImpactWeightPct,
       dipBuyHeadroomUsd,
       emergencyRunwayMonths: cashFlow.emergencyRunwayMonths,
       monthlyInvestableSurplusUsd: cashFlow.monthlyInvestableSurplus,

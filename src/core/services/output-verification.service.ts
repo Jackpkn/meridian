@@ -11,10 +11,27 @@ interface PoolNumber {
   value: number;
   kind: "currency" | "percent" | "bps" | "scalar" | "any";
   symbol?: string;
+  /** Additional valid asset/macro aliases (e.g. DTWEXBGS -> DXY/USD alongside targetSymbol GLD). */
+  symbolAliases?: string[];
   currency?: string;
   toolName: string;
   fieldPath: string;
 }
+
+const MACRO_SYMBOL_ALIASES: Record<string, string[]> = {
+  DTWEXBGS: ["DTWEXBGS", "DXY", "USD", "UUP"],
+  DFII10: ["DFII10", "TIPS"],
+  BAMLH0A0HYM2: ["BAMLH0A0HYM2", "HYG", "OAS"],
+  DGS2: ["DGS2", "SHY"],
+  DGS10: ["DGS10", "TLT", "TNX"],
+  T10YIE: ["T10YIE"],
+  VIXCLS: ["VIXCLS", "VIX"],
+  DCOILWTICO: ["DCOILWTICO", "WTI", "USO"],
+  DEXJPUS: ["DEXJPUS", "USDJPY", "JPY"],
+};
+
+const NEGATIVE_DIRECTION_CUE_REGEX =
+  /\b(?:drop(?:ped|s|ping)?|fell|fall(?:ing|s)?|declin(?:ed|es|ing)?|down|loss(?:es)?|drawdown|plung(?:ed|es|ing)?|slid(?:e|es|ing)?|slipp(?:ed|ing)|tumbl(?:ed|ing)|crash(?:ed|ing)?|headwind|negative|deficit|drag|minus|shed|retreat(?:ed|ing)?|lower|pullback|sell-?off|impact|correction|dip)\b/i;
 
 const URL_REGEX = /https?:\/\/[^\s)\]>,"'`]+/g;
 const CURRENCY_REGEX =
@@ -108,7 +125,7 @@ function collectGroundTruth(
   numbers: PoolNumber[],
   urls: Set<string>,
   depth = 0,
-  ctxMeta?: { symbol?: string; currency?: string }
+  ctxMeta?: { symbol?: string; symbolAliases?: string[]; currency?: string }
 ): void {
   if (depth > 8 || val === null || val === undefined) return;
   if (typeof val === "number" && Number.isFinite(val)) {
@@ -117,6 +134,7 @@ function collectGroundTruth(
       value: val,
       kind: inferredKind,
       symbol: ctxMeta?.symbol,
+      symbolAliases: ctxMeta?.symbolAliases,
       currency: ctxMeta?.currency,
       toolName,
       fieldPath,
@@ -127,6 +145,7 @@ function collectGroundTruth(
         value: Number((val / 100).toFixed(4)),
         kind: "percent",
         symbol: ctxMeta?.symbol,
+        symbolAliases: ctxMeta?.symbolAliases,
         currency: ctxMeta?.currency,
         toolName,
         fieldPath: `${fieldPath} (/100 to %)`,
@@ -136,6 +155,7 @@ function collectGroundTruth(
         value: Number((val * 100).toFixed(4)),
         kind: "bps",
         symbol: ctxMeta?.symbol,
+        symbolAliases: ctxMeta?.symbolAliases,
         currency: ctxMeta?.currency,
         toolName,
         fieldPath: `${fieldPath} (x100 to bps)`,
@@ -150,6 +170,7 @@ function collectGroundTruth(
         value: Number((val * 100).toFixed(4)),
         kind: "percent",
         symbol: ctxMeta?.symbol,
+        symbolAliases: ctxMeta?.symbolAliases,
         currency: ctxMeta?.currency,
         toolName,
         fieldPath: `${fieldPath} (x100 to %)`,
@@ -159,6 +180,7 @@ function collectGroundTruth(
         value: Number((val * 100).toFixed(4)),
         kind: "percent",
         symbol: ctxMeta?.symbol,
+        symbolAliases: ctxMeta?.symbolAliases,
         currency: ctxMeta?.currency,
         toolName,
         fieldPath: `${fieldPath} (x100 to %)`,
@@ -191,14 +213,33 @@ function collectGroundTruth(
             : typeof rec.ticker === "string"
               ? rec.ticker
               : undefined;
+    const rawFactorId =
+      typeof rec.factorId === "string"
+        ? rec.factorId.toUpperCase()
+        : typeof rec.seriesId === "string"
+          ? rec.seriesId.toUpperCase()
+          : undefined;
     const rawCurr =
       typeof rec.currency === "string"
         ? rec.currency
         : typeof rec.baseCurrency === "string"
           ? rec.baseCurrency
           : undefined;
+
+    const mergedAliases = new Set<string>(ctxMeta?.symbolAliases ?? []);
+    if (rawSym) mergedAliases.add(rawSym.toUpperCase());
+    if (rawFactorId) {
+      mergedAliases.add(rawFactorId);
+      for (const alias of MACRO_SYMBOL_ALIASES[rawFactorId] ?? []) {
+        mergedAliases.add(alias);
+      }
+    }
+    const primarySym = rawSym ? rawSym.toUpperCase() : ctxMeta?.symbol;
+    if (primarySym) mergedAliases.add(primarySym);
+
     const nextMeta = {
-      symbol: rawSym ? rawSym.toUpperCase() : ctxMeta?.symbol,
+      symbol: primarySym,
+      symbolAliases: mergedAliases.size > 0 ? Array.from(mergedAliases) : undefined,
       currency: rawCurr ? rawCurr.toUpperCase() : ctxMeta?.currency,
     };
     for (const [k, v] of Object.entries(rec)) {
@@ -235,7 +276,8 @@ function matchesPool(
   candidate: number,
   claimKind: VerifiedClaimMatch["kind"],
   pool: PoolNumber[],
-  contextSymbols: string[]
+  contextSymbols: string[],
+  allowNegatedUnsigned = false
 ): { match: PoolNumber | null; mismatchReason?: string } {
   const absCand = Math.abs(candidate);
   let bestEntry: PoolNumber | null = null;
@@ -249,12 +291,21 @@ function matchesPool(
     const relTol = Math.max(0.08, absEntry * 0.015);
     if (diff > relTol) continue;
 
+    // Enforce sign discipline so a negative return (e.g. Nasdaq -11.2%) can NEVER verify
+    // an unrelated positive portfolio weight (+11.2% gold allocation), while still permitting
+    // natural prose like "dropped by 10.62%" to match -10.62%.
+    if (candidate !== 0 && entry.value !== 0) {
+      if (candidate < 0 && entry.value > 0) continue;
+      if (candidate > 0 && entry.value < 0 && !allowNegatedUnsigned) continue;
+    }
+
     // If the claim sentence explicitly names 1 specific tracked asset (e.g. GLD)
     // and this tool figure belongs strictly to a DIFFERENT asset (e.g. NVDA), reject cross-asset confusion!
+    const entrySyms = entry.symbolAliases ?? (entry.symbol ? [entry.symbol] : []);
     const hasExplicitMismatch =
       contextSymbols.length === 1 &&
-      Boolean(entry.symbol) &&
-      entry.symbol !== contextSymbols[0] &&
+      entrySyms.length > 0 &&
+      !entrySyms.includes(contextSymbols[0]) &&
       entry.toolName !== "investor_profile" &&
       entry.toolName !== "investor_policy" &&
       entry.toolName !== "user_prompt";
@@ -270,7 +321,7 @@ function matchesPool(
         ? 0.05
         : 0;
     const symbolBonus =
-      entry.symbol && contextSymbols.includes(entry.symbol) ? -0.005 : 0;
+      entrySyms.some((s) => contextSymbols.includes(s)) ? -0.005 : 0;
     const provenanceTieBreaker =
       entry.toolName === "investor_profile" || entry.toolName === "investor_policy"
         ? 0.002
@@ -392,8 +443,9 @@ export class OutputVerificationService {
         }
         cursor += seg.length + 1;
       }
+      const proseOnly = activeClause.replace(URL_REGEX, " ");
       return trackedToolSymbols.filter((sym) =>
-        new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(activeClause)
+        new RegExp(`\\b${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(proseOnly)
       );
     };
 
@@ -411,7 +463,18 @@ export class OutputVerificationService {
       if (kind === "percent" && (value === 0 || value === 100)) return;
 
       const contextSymbols = extractNearbySymbols(matchIndex, rawText.length);
-      const { match: hit, mismatchReason } = matchesPool(value, kind, pool, contextSymbols);
+      const precedingWindow = params.responseText.slice(
+        Math.max(0, matchIndex - 42),
+        Math.min(params.responseText.length, matchIndex + rawText.length + 24)
+      );
+      const allowNegatedUnsigned = NEGATIVE_DIRECTION_CUE_REGEX.test(precedingWindow);
+      const { match: hit, mismatchReason } = matchesPool(
+        value,
+        kind,
+        pool,
+        contextSymbols,
+        allowNegatedUnsigned
+      );
       if (hit) {
         verifiedMatches.push({
           rawText,

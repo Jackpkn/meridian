@@ -136,10 +136,14 @@ export class EvidenceAuditService {
 
   classifyAuthority(
     urlStr: string,
-    customReviewedDomains?: { primary?: string[]; secondary?: string[] }
+    customReviewedDomains?: { primary?: string[]; secondary?: string[] },
+    publisherDomain?: string
   ): SourceAuthority {
     try {
-      const host = new URL(urlStr).hostname.toLowerCase().replace(/^www\./, "");
+      const parsedHost = new URL(urlStr).hostname.toLowerCase().replace(/^www\./, "");
+      const host = publisherDomain?.trim()
+        ? publisherDomain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0]
+        : parsedHost;
       const primaryList = customReviewedDomains?.primary
         ? [...PRIMARY_DOMAINS, ...customReviewedDomains.primary]
         : PRIMARY_DOMAINS;
@@ -211,13 +215,21 @@ export class EvidenceAuditService {
 
     const sorted = [...params.items].sort(
       (a, b) =>
-        rank(this.classifyAuthority(a.url, params.customReviewedDomains)) -
-        rank(this.classifyAuthority(b.url, params.customReviewedDomains))
+        rank(
+          this.classifyAuthority(a.url, params.customReviewedDomains, a.publisherDomain)
+        ) -
+        rank(
+          this.classifyAuthority(b.url, params.customReviewedDomains, b.publisherDomain)
+        )
     );
 
     for (const item of sorted) {
       const canonicalUrl = this.canonicalizeUrl(item.url || "");
-      const authority = this.classifyAuthority(canonicalUrl, params.customReviewedDomains);
+      const authority = this.classifyAuthority(
+        canonicalUrl,
+        params.customReviewedDomains,
+        item.publisherDomain
+      );
       const title = (item.title || "").trim() || "(Untitled)";
       const text = (item.text || "").trim();
 

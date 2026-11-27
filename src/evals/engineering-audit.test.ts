@@ -15,6 +15,7 @@ import { PortfolioRiskService } from "@/core/services/portfolio-risk.service";
 import { SuitabilityService } from "@/core/services/suitability.service";
 import { TaxCostService } from "@/core/services/tax-cost.service";
 import { UniverseScreenerService } from "@/core/services/universe-screener.service";
+import { VisualBriefService } from "@/core/services/visual-brief.service";
 
 function loadProfile(slug: "david-chen" | "elena-vance"): InvestorProfile {
   return JSON.parse(
@@ -349,6 +350,130 @@ describe("Empirical Engineering Audit Suite (Section 4 Benchmarks)", () => {
     expect(unitMismatchReceipt.unverifiedClaims.map((c) => c.rawText)).toEqual(
       expect.arrayContaining(["$60", "19%"])
     );
+
+    // Live Cloud Run regression guard 1: run_quant_attribution factorId DTWEXBGS matches DXY/USD
+    // with ZERO false "Context mismatch" against targetSymbol GLD!
+    const dxyReceipt = verifier.verify({
+      responseText:
+        "GLD dropped by 10.62% over 30 days. The rise in DXY (+1.67%) provided a -2.2% headwind.",
+      userPrompt: "Why did GLD drop?",
+      investorContext: ctx,
+      toolOutputs: [
+        {
+          toolName: "fetch_market_price_window",
+          output: { requestedSymbol: "GLD", returnPct: -10.62, currency: "USD" },
+        },
+        {
+          toolName: "discover_cross_asset_drivers",
+          output: { targetSymbol: "GLD", directDrivers: [{ symbol: "DXY", windowReturnPct: 1.67 }] },
+        },
+        {
+          toolName: "run_quant_attribution",
+          output: {
+            targetSymbol: "GLD",
+            factors: [
+              {
+                factorId: "DTWEXBGS",
+                label: "Nominal Broad US Dollar Index",
+                factorMoveOverWindow: 1.67,
+                explainedReturnPct: -2.24,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(dxyReceipt.status).toBe("verified");
+    expect(dxyReceipt.unverifiedClaims).toHaveLength(0);
+
+    // Live Cloud Run regression guard 2: negative Nasdaq return (-11.2%) must NEVER verify
+    // an unrelated positive portfolio weight ("allocation is approximately 11.2%"), whereas
+    // evaluateMarketImpact().postImpactWeightPct verifies cleanly!
+    const signFlipReceipt = verifier.verify({
+      responseText: "Your current allocation weight is approximately 11.2%.",
+      userPrompt: "Check gold weight",
+      investorContext: ctx,
+      toolOutputs: [
+        {
+          toolName: "discover_cross_asset_drivers",
+          output: { targetSymbol: "GLD", indirectDrivers: [{ symbol: "QQQ", windowReturnPct: -11.2 }] },
+        },
+      ],
+    });
+    expect(signFlipReceipt.unverifiedClaims.map((c) => c.rawText)).toContain("11.2%");
+
+    // Live Cloud Run regression guard 3: evaluateMarketImpact returns deterministic postImpactWeightPct
+    const impact = suitability.evaluateMarketImpact(david, { symbol: "GLD", movePct: -10.62 });
+    expect(impact.postImpactWeightPct).toBeCloseTo(11.29, 1);
+
+    // Live Cloud Run regression guard 4: publisherDomain scores authority while keeping real clickable URL,
+    // and VisualBriefService excludes zero-BM25 unrelated Fed releases from chart pins!
+    const auditSvc = new EvidenceAuditService();
+    const wireReport = auditSvc.audit({
+      items: [
+        {
+          url: "https://news.google.com/rss/articles/real-reuters-gold-link",
+          publisherDomain: "reuters.com",
+          title: "Gold drifts lower as Fed rate-hike fears loom",
+          text: "Gold bullion fell on Fed rate expectations.",
+          publishedAt: "2026-11-25T10:00:00Z",
+        },
+      ],
+      query: "gold fed rate",
+      dropUnverifiedNoise: true,
+    });
+    expect(wireReport.keptLineageCount).toBe(1);
+    expect(wireReport.lineages[0].authority).toBe("reputable_secondary");
+    expect(wireReport.lineages[0].canonicalUrl).toBe(
+      "https://news.google.com/rss/articles/real-reuters-gold-link"
+    );
+
+    const visualSvc = new VisualBriefService();
+    const brief = visualSvc.extract({
+      investorContext: ctx,
+      toolOutputs: [
+        {
+          toolName: "fetch_market_price_window",
+          output: {
+            resolvedSymbol: "GLD",
+            windowStart: "2026-11-20",
+            windowEnd: "2026-11-26",
+            returnPct: -5,
+            peakToTroughPct: -6,
+            recentBars: [
+              { date: "2026-11-20", close: 350 },
+              { date: "2026-11-22", close: 345 },
+              { date: "2026-11-24", close: 340 },
+              { date: "2026-11-26", close: 332 },
+            ],
+          },
+        },
+        {
+          toolName: "fetch_primary_evidence",
+          output: {
+            lineages: [
+              {
+                authority: "primary_official",
+                publishedAt: "2026-11-25T10:00:00Z",
+                title: "Agencies announce dollar thresholds for truth in lending consumer leasing",
+                canonicalUrl: "https://federalreserve.gov/leasing",
+                bm25Score: 0,
+              },
+              {
+                authority: "reputable_secondary",
+                publishedAt: "2026-11-24T10:00:00Z",
+                title: "Gold drifts lower as Fed rate-hike fears loom",
+                canonicalUrl: "https://reuters.com/gold",
+                bm25Score: 1,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(brief?.priceChart?.catalysts.map((c) => c.title)).toEqual([
+      "Gold drifts lower as Fed rate-hike fears loom",
+    ]);
   });
 
   it("Audit 3: multi-profile 5-gate, multi-jurisdiction tax (US/IN/UK/SG), opportunity-cost debt check, look-through completeness & universe screener", () => {
