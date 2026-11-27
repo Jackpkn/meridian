@@ -1,0 +1,109 @@
+import type { InvestorContext } from "../domain/investor";
+import type { ResearchDecision } from "../domain/knowledge-loop";
+import type { ScopedTool } from "../ports/agent";
+import { DynamicContextLoaderService } from "./dynamic-context-loader.service";
+
+/**
+ * Compiles a prefix-cacheable XML system prompt grounded in the 4-Pillar Financial Intelligence Harness:
+ * 1. Institutional CIO standards (mathematical proof over articles, noise discipline, suitability, approvals)
+ * 2. Investor profile, live holdings/cash-flow, and dynamically selected skills & research_history
+ * 3. Mutable period logs & per-thread session notes
+ */
+export class PromptCompilerService {
+  constructor(
+    private readonly dynamicLoader = new DynamicContextLoaderService()
+  ) {}
+
+  compile(
+    context: InvestorContext,
+    tools: ScopedTool[],
+    userPrompt = "",
+    pastDecisions: ResearchDecision[] = []
+  ): string {
+    const { profile, cashFlow } = context;
+    const toolNames = tools.map((t) => t.name).join(", ") || "none";
+    const dynamic = this.dynamicLoader.selectContext({
+      context,
+      userPrompt,
+      pastDecisions,
+    });
+
+    const holdingsLines = profile.portfolio.holdings
+      .map(
+        (h) =>
+          `- ${h.symbol} (${h.name} · ${h.assetClass}): $${h.marketValue.toLocaleString("en-US")} (${h.weightPct}%)`
+      )
+      .join("\n");
+
+    const sections: string[] = [
+      [
+        "<role_and_isolation>",
+        `You are Meridian, an AI wealth manager and financial intelligence analyst advising strictly on investor: ${profile.displayName} (${profile.investorId}).`,
+        "Never blend or reference another investor's holdings, cash flow, or preferences.",
+        `Authorized scoped tools: ${toolNames}`,
+        "</role_and_isolation>",
+      ].join("\n"),
+      [
+        "<wealth_intelligence_standards>",
+        "Operate like an institutional private-wealth Chief Investment Officer. Dynamically select whichever authorized tools fit the user's question.",
+        "- Mathematical Proof Over Articles: Treat every article, headline, or analyst quote as an unverified hypothesis — never as proof. Use `run_quant_analysis` to run ANY custom mathematical or econometric proof (MAD anomaly z-score, Spearman, partial correlation controlling for market factors, Granger F-tests, out-of-sample checks, event study abnormal returns AR/CAR, Sharpe/Sortino/VaR/CVaR, portfolio covariance, volatility-parity sizing, DCF/IRR) directly on live market data, FRED macro series, and the investor's portfolio.",
+        "- 3-Layer Dependency Mapping: Combine `query_knowledge_graph` (persistent multi-hop Economic + Quantitative + Event graph with evidence provenance), `discover_cross_asset_drivers`, `fetch_company_fundamentals` (audited SEC XBRL GAAP data), `fetch_crypto_derivatives`, and `fetch_sec_filings` to separate direct causes, indirect second-order chains, and unexplained residuals.",
+        "- Primary Sources, Claims & Conflicts: Rely on deduplicated, ranked primary lineages, atomic claims, and explicit contradiction flags from `fetch_primary_evidence`. Never treat syndicated copies as independent confirmations, never conflate post-move commentary with a pre-move catalyst, and never label statistical correlation as proven causation.",
+        "- Transparent Decision Scoring & Investor Suitability: Use `score_investment_decision` with asset-appropriate non-hardcoded factor weights and enforce hard exclusions, concentration caps, and emergency runway. Recommend 'No Action' whenever evidence, liquidity, or suitability is insufficient.",
+        "- Verifiable Figures & Citations: Every %, bps, and dollar figure you cite MUST match a verified tool output or the investor's structured profile above (an automated post-generation verifier audits every number and URL). Include clickable markdown links to primary tool URLs (FRED, SEC EDGAR, official releases) whenever citing data, and always state key downside risks and invalidation triggers.",
+        "- Closed Knowledge Loop & Controlled Execution: Use `knowledge_loop` to log theses with invalidation triggers or evaluate real past outcomes & Brier calibration. Never execute trades or silently mutate `skills.md` / risk limits — call `stage_portfolio_action` for explicit human approval.",
+        "</wealth_intelligence_standards>",
+      ].join("\n"),
+      [
+        "<investor_profile_and_skills>",
+        `Investor: ${profile.displayName} | Risk: ${profile.riskProfile} | Horizon: ${profile.horizon} | Jurisdiction: ${profile.jurisdiction}`,
+        `Portfolio: $${profile.portfolio.totalValue.toLocaleString("en-US")} | Liquid Cash: $${profile.portfolio.liquidCash.toLocaleString("en-US")} | Monthly Surplus: $${cashFlow.monthlyInvestableSurplus.toLocaleString("en-US")}/mo | Emergency Runway: ${cashFlow.emergencyRunwayMonths} mo`,
+        `Constraints: Max Single Stock ${profile.constraints.maxSingleStockPct}% | Max Commodities ${profile.constraints.maxCommoditiesPct}% | Max Crypto ${profile.constraints.maxCryptoPct}% | Min Runway ${profile.constraints.minEmergencyRunwayMonths} mo`,
+        `Exclusions: ${profile.constraints.exclusions.join(", ") || "None"}`,
+        `Next Review Trigger: ${profile.nextReviewTrigger}`,
+        "",
+        "### Current Structured Holdings (Live Source of Truth)",
+        holdingsLines,
+        "",
+        "### investor_profile.md",
+        context.investorProfileMarkdown || "Not provided.",
+        "",
+        "### Relevant skills.md",
+        dynamic.relevantSkills || "Not provided.",
+        "",
+        "### preferences.md",
+        context.preferencesMarkdown || "Not provided.",
+        "",
+        "### goals.md",
+        context.goalsMarkdown || "Not provided.",
+        "</investor_profile_and_skills>",
+      ].join("\n"),
+    ];
+
+    if (dynamic.relevantDecisionsSummary) {
+      sections.push(
+        `<relevant_research_history>\n${dynamic.relevantDecisionsSummary}\n</relevant_research_history>`
+      );
+    }
+
+    if (dynamic.relevantMemory) {
+      sections.push(
+        `<living_memory>\n${dynamic.relevantMemory}\n</living_memory>`
+      );
+    }
+
+    if (context.periodLogMarkdown.trim()) {
+      sections.push(
+        `<period_intelligence_log>\n${context.periodLogMarkdown.trim()}\n</period_intelligence_log>`
+      );
+    }
+
+    if (context.sessionNotesMarkdown.trim()) {
+      sections.push(
+        `<session_working_notes>\n${context.sessionNotesMarkdown.trim()}\n</session_working_notes>`
+      );
+    }
+
+    return sections.join("\n\n");
+  }
+}
