@@ -8,7 +8,9 @@ import { DataQualityGuardService } from "@/core/services/data-quality-guard.serv
 import { DecisionScoringService } from "@/core/services/decision-scoring.service";
 import { EconometricsService } from "@/core/services/econometrics.service";
 import { EvidenceAuditService } from "@/core/services/evidence-audit.service";
+import { LookThroughExposureService } from "@/core/services/lookthrough-exposure.service";
 import { OutputVerificationService } from "@/core/services/output-verification.service";
+import { PortfolioRiskService } from "@/core/services/portfolio-risk.service";
 import { SuitabilityService } from "@/core/services/suitability.service";
 
 function loadRealInvestorProfile(slug: "david-chen" | "elena-vance"): InvestorProfile {
@@ -467,6 +469,47 @@ describe("Meridian Institutional Trust & Accuracy Benchmark Suite", () => {
 
       const priceWarnings = guard.checkPriceWindow(splitWindow);
       expect(priceWarnings.some((w) => w.startsWith("EXTREME_TICK:"))).toBe(true);
+    });
+  });
+
+  describe("6. Entity-Anchored Dedup, Hidden ETF Look-Through & Portfolio Stress Benchmarks", () => {
+    it("prevents cross-company earnings templates from merging via entity fingerprinting", () => {
+      const auditService = new EvidenceAuditService();
+      const report = auditService.audit({
+        query: "quarterly earnings beat revenue guidance",
+        items: [
+          {
+            url: "https://www.reuters.com/tech/aapl-q4-earnings",
+            title: "Apple beats quarterly earnings expectations as services revenue rises strongly",
+            text: "Apple beat quarterly earnings expectations as services revenue rose strongly across key regions.",
+            publishedAt: "2026-11-26T21:00:00Z",
+          },
+          {
+            url: "https://www.reuters.com/tech/msft-q4-earnings",
+            title: "Microsoft beats quarterly earnings expectations as services revenue rises strongly",
+            text: "Microsoft beat quarterly earnings expectations as services revenue rose strongly across key regions.",
+            publishedAt: "2026-11-26T21:05:00Z",
+          },
+        ],
+      });
+      expect(report.keptLineageCount).toBe(2);
+    });
+
+    it("uncovers hidden ETF look-through cap breach for Elena Vance and flags 6-month income stop breach", () => {
+      const elena = loadRealInvestorProfile("elena-vance");
+      const suitability = new SuitabilityService();
+      const cashFlow = suitability.computeCashFlow(elena);
+
+      const lt = new LookThroughExposureService().analyze(elena, cashFlow);
+      expect(lt.hiddenConcentrationAlerts.some((a) => a.includes("HIDDEN_CAP_BREACH"))).toBe(true);
+
+      const risk = new PortfolioRiskService().analyzePortfolioRisk({
+        profile: elena,
+        cashFlow,
+        datedReturnsBySymbol: {},
+      });
+      const incomeStop = risk.stressScenarios.find((s) => s.name.includes("Income Stop"));
+      expect(incomeStop?.breachesRunwayFloor).toBe(true);
     });
   });
 });

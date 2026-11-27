@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   AdvisorRole,
   ApprovalRequest,
@@ -16,6 +17,7 @@ import type {
   InvestorRepositoryPort,
   MemoryStorePort,
 } from "../ports/repositories";
+import type { RunSnapshotStorePort } from "../ports/snapshots";
 import { ApprovalGateService } from "./approval-gate.service";
 import { HistoryCompactorService } from "./history-compactor.service";
 import { OutputVerificationService } from "./output-verification.service";
@@ -33,9 +35,36 @@ export interface WealthOrchestratorDeps {
   historyCompactor: HistoryCompactorService;
   approvalGate?: ApprovalGateService;
   decisionLedger?: DecisionLedgerPort;
+  snapshots?: RunSnapshotStorePort;
   outputVerifier?: OutputVerificationService;
   visualBrief?: VisualBriefService;
   critic?: CriticReviewPort;
+}
+
+function extractLatestMarketDate(
+  toolOutputs: Array<{ toolName: string; output: unknown }>
+): string | null {
+  let latest: string | null = null;
+  for (const { output } of toolOutputs) {
+    if (!output || typeof output !== "object") continue;
+    const rec = output as Record<string, unknown>;
+    if (typeof rec.windowEnd === "string" && (!latest || rec.windowEnd > latest)) {
+      latest = rec.windowEnd;
+    }
+    if (Array.isArray(rec.drivers)) {
+      for (const d of rec.drivers) {
+        if (
+          d &&
+          typeof d === "object" &&
+          typeof (d as Record<string, unknown>).windowEnd === "string"
+        ) {
+          const dt = String((d as Record<string, unknown>).windowEnd);
+          if (!latest || dt > latest) latest = dt;
+        }
+      }
+    }
+  }
+  return latest;
 }
 
 /**
@@ -360,6 +389,30 @@ export class WealthOrchestratorService {
         createdAt: finishedAt,
       };
       this.deps.conversations.appendMessage(investorId, assistantMsg);
+      this.deps.snapshots?.appendSnapshot({
+        snapshotId: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        runId,
+        threadId,
+        investorId,
+        investorName: context.profile.displayName,
+        question: prompt,
+        researchTimestamp: finishedAt,
+        marketDataAsOf: extractLatestMarketDate(rawToolOutputs),
+        investorProfileAsOf: context.profile.asOf,
+        modelProvider: this.deps.runtime.providerName,
+        promptHash: createHash("sha256")
+          .update(systemPrompt)
+          .digest("hex")
+          .slice(0, 12),
+        toolsExecuted: Array.from(new Set(rawToolOutputs.map((t) => t.toolName))),
+        sourceUrls: verification.primarySourceUrls,
+        verificationStatus: verification.status,
+        groundingRatePct: verification.groundingRatePct,
+        unverifiedCount: verification.unverifiedClaims.length,
+        criticVerdict: verification.criticReview?.verdict ?? null,
+        dataQualityWarnings: verification.dataQualityWarnings,
+        answerExcerpt: (finalText || "").replace(/[#*`]/g, "").slice(0, 220),
+      });
       this.deps.memory.appendMemory({
         investorSlug,
         section: "session_short_term",

@@ -29,6 +29,7 @@ import { FileKnowledgeGraphStore } from "./repositories/file-graph.store";
 import { FsDecisionLedgerStore } from "./repositories/fs-decision-ledger.store";
 import { FsInvestorRepository } from "./repositories/fs-investor.repository";
 import { FsMemoryStore } from "./repositories/fs-memory.store";
+import { FsRunSnapshotStore } from "./repositories/fs-run-snapshot.store";
 import { JsonlConversationStore } from "./repositories/jsonl-conversation.store";
 import { createCryptoDerivativesTool } from "./tools/crypto-derivatives.tool";
 import { createDecisionScoringTool } from "./tools/decision-score.tool";
@@ -57,6 +58,7 @@ export interface AppContainer {
   evidenceAudit: EvidenceAuditService;
   knowledgeGraph: FileKnowledgeGraphStore;
   decisionLedger: FsDecisionLedgerStore;
+  snapshots: FsRunSnapshotStore;
   knowledgeLoop: KnowledgeLoopService;
   runtime: AgentRuntimePort;
   orchestrator: WealthOrchestratorService;
@@ -68,6 +70,7 @@ interface PersistentStores {
   conversations: JsonlConversationStore;
   knowledgeGraph: FileKnowledgeGraphStore;
   decisionLedger: FsDecisionLedgerStore;
+  snapshots: FsRunSnapshotStore;
   locks: ThreadLockManager;
 }
 
@@ -115,6 +118,7 @@ export function getContainer(): AppContainer {
     const conversations = new JsonlConversationStore(investors, dataDir);
     const knowledgeGraph = new FileKnowledgeGraphStore(dataDir);
     const decisionLedger = new FsDecisionLedgerStore(dataDir);
+    const snapshots = new FsRunSnapshotStore(dataDir);
     const locks = new ThreadLockManager();
     globalRef.meridianStores = {
       memory,
@@ -122,11 +126,12 @@ export function getContainer(): AppContainer {
       conversations,
       knowledgeGraph,
       decisionLedger,
+      snapshots,
       locks,
     };
   }
 
-  const { memory, investors, conversations, knowledgeGraph, decisionLedger, locks } =
+  const { memory, investors, conversations, knowledgeGraph, decisionLedger, snapshots, locks } =
     globalRef.meridianStores;
 
   const secUserAgent = process.env.SEC_EDGAR_USER_AGENT?.trim();
@@ -205,6 +210,7 @@ export function getContainer(): AppContainer {
     historyCompactor: new HistoryCompactorService(),
     approvalGate,
     decisionLedger,
+    snapshots,
     outputVerifier: new OutputVerificationService(),
     visualBrief: new VisualBriefService(),
     critic: new DevilAdvocateCriticAdapter(),
@@ -221,6 +227,7 @@ export function getContainer(): AppContainer {
     evidenceAudit,
     knowledgeGraph,
     decisionLedger,
+    snapshots,
     knowledgeLoop,
     runtime,
     orchestrator,

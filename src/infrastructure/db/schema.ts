@@ -130,3 +130,28 @@ export const auditLogs = pgTable("audit_logs", {
   metadata: jsonb("metadata").notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const runSnapshots = pgTable(
+  "run_snapshots",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id").notNull(),
+    threadId: text("thread_id").notNull(),
+    investorId: text("investor_id")
+      .notNull()
+      .references(() => investors.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    marketDataAsOf: text("market_data_as_of"),
+    investorProfileAsOf: text("investor_profile_as_of").notNull(),
+    modelProvider: text("model_provider").notNull(),
+    promptHash: text("prompt_hash").notNull(),
+    toolsExecuted: jsonb("tools_executed").notNull().default([]),
+    sourceUrls: jsonb("source_urls").notNull().default([]),
+    verificationStatus: text("verification_status").notNull(),
+    groundingRatePct: doublePrecision("grounding_rate_pct").notNull(),
+    criticVerdict: text("critic_verdict"),
+    dataQualityWarnings: jsonb("data_quality_warnings").notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("snapshots_investor_idx").on(t.investorId)]
+);
