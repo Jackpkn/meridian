@@ -1,6 +1,11 @@
-# Asset Preferences & Constraints — David Chen
+# Asset Preferences, Tax Rules & Constraints — David Chen
 
-- **Preferred Assets:** US Treasuries, TIPS, investment-grade municipal/corporate bonds, gold ETFs, dividend aristocrats.
-- **Exclusions:** Crypto excluded permanently (confirmed by investor); no high-yield junk debt; no options selling.
-- **Concentration Limits:** Max 5% single equity; min 45% high-grade fixed income & cash.
-- **Approval Rules:** Written memo and sign-off required for any allocation shift > 2% of portfolio.
+- **Preferred Assets:** Short-duration US Treasuries (`SGOV`), TIPS (`SCHP`), tax-exempt municipal bonds (`VTEB`), capped physical-backed gold ETFs (`GLD`), low-cost dividend quality ETFs (`SCHD`, expense ratio ≤ 0.15%).
+- **Permanent Exclusions:** Cryptocurrency / digital assets (0% cap, permanently confirmed by investor), high-yield junk debt, options selling, margin/leverage, and speculative unprofitable stocks.
+- **Concentration & Sleeve Limits:**
+  - Max 5% single stock (including ETF look-through overlap).
+  - Max 15% commodities / precious metals (preferred operating band 10–14%).
+  - Min 45% high-grade fixed income & cash reserves.
+  - Max 10% acceptable total-portfolio drawdown limit.
+- **Tax & Cost Preferences:** High US tax bracket — avoid short-term realized capital gains (< 12 months), check cross-account wash-sale implications, and favor tax-exempt municipal income (`VTEB`) and low-turnover ETFs.
+- **Approval Rules:** Written memo, Bear/Base/Bull stress preview, and explicit human approval required for any allocation shift or trigger/mandate revision.
