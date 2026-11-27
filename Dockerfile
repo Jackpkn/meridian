@@ -25,9 +25,13 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/investors ./seed-investors
 COPY --from=builder --chown=nextjs:nodejs /app/investors ./investors
-RUN mkdir -p /app/.meridian-data && chown -R nextjs:nodejs /app/.meridian-data
+COPY --chown=nextjs:nodejs docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x ./docker-entrypoint.sh \
+  && mkdir -p /app/.meridian-data /app/data \
+  && chown -R nextjs:nodejs /app/.meridian-data /app/data
 
 USER nextjs
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["./docker-entrypoint.sh"]
