@@ -5,11 +5,13 @@ import type {
   AttributionWaterfallVisual,
   CausalChainVisual,
   CausalDriverNode,
+  DecisionGatesVisual,
   GuardrailMetric,
   PortfolioGuardrailsVisual,
   PriceCatalystMarker,
   PriceSparklineVisual,
 } from "../domain/visuals";
+import type { DecisionGate, PositionSizingPlan } from "../domain/decision";
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val && typeof val === "object" && !Array.isArray(val)
@@ -154,12 +156,14 @@ export class VisualBriefService {
       investorContext,
       toolOutputs
     );
+    const decisionGates = this.extractDecisionGates(toolOutputs);
 
     if (
       !priceChart &&
       !attributionChart &&
       !causalChain &&
-      !portfolioGuardrails
+      !portfolioGuardrails &&
+      !decisionGates
     ) {
       return undefined;
     }
@@ -169,7 +173,38 @@ export class VisualBriefService {
       ...(attributionChart ? { attributionChart } : {}),
       ...(causalChain ? { causalChain } : {}),
       ...(portfolioGuardrails ? { portfolioGuardrails } : {}),
+      ...(decisionGates ? { decisionGates } : {}),
     };
+  }
+
+  private extractDecisionGates(
+    toolOutputs: Array<{ toolName: string; output: unknown }>
+  ): DecisionGatesVisual | undefined {
+    for (let i = toolOutputs.length - 1; i >= 0; i--) {
+      const { toolName, output } = toolOutputs[i];
+      if (toolName !== "score_investment_decision") continue;
+      const obj = asRecord(output);
+      if (!obj || !Array.isArray(obj.gates) || !obj.positionSizing) continue;
+      const decision = obj.finalDecision;
+      if (
+        decision !== "Consider" &&
+        decision !== "Hold / Monitor" &&
+        decision !== "No Action" &&
+        decision !== "Avoid"
+      ) {
+        continue;
+      }
+      return {
+        symbol: String(obj.symbol || "ASSET"),
+        finalDecision: decision,
+        compositeResearchScore: toNum(obj.compositeResearchScore),
+        overrideReason:
+          typeof obj.overrideReason === "string" ? obj.overrideReason : null,
+        gates: obj.gates as DecisionGate[],
+        positionSizing: obj.positionSizing as PositionSizingPlan,
+      };
+    }
+    return undefined;
   }
 
   private extractCatalysts(

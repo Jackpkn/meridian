@@ -1,24 +1,67 @@
-import type { DecisionScoreCard, ScoringWeights } from "../domain/decision";
+import type {
+  DecisionGate,
+  DecisionScoreCard,
+  PositionSizingPlan,
+} from "../domain/decision";
 import type { InvestorProfile } from "../domain/investor";
+import { LookThroughExposureService } from "./lookthrough-exposure.service";
 import { SuitabilityService } from "./suitability.service";
 
-export const BASELINE_SCORING_WEIGHTS: ScoringWeights = {
-  fundamentals: 0.3,
-  valuation: 0.25,
-  quantitative: 0.2,
-  macro: 0.15,
+/**
+ * Starting institutional factor weights (illustrative defaults; dynamically re-normalized
+ * over whatever asset-specific factor dimensions are supplied).
+ */
+export const BASELINE_SCORING_WEIGHTS: Record<string, number> = {
+  fundamentals: 0.2,
+  valuation: 0.15,
+  quality: 0.15,
+  momentum: 0.1,
   event: 0.1,
+  portfolio_fit: 0.15,
+  risk_adjusted: 0.15,
+  // Common aliases supported seamlessly
+  quantitative: 0.15,
+  macro: 0.15,
 };
 
+function defaultDownsideLossPct(assetClass: string, symbol: string): number {
+  const cls = assetClass.toLowerCase();
+  const sym = symbol.toUpperCase();
+  if (cls.includes("crypto") || cls.includes("digital") || ["BTC", "ETH", "SOL"].includes(sym)) {
+    return 40;
+  }
+  if (cls.includes("single")) return 30;
+  if (cls.includes("commod") || ["GLD", "IAU", "SLV"].includes(sym)) return 18;
+  if (cls.includes("fixed") || cls.includes("bond") || cls.includes("inflation") || ["SGOV", "SCHP", "VTEB"].includes(sym)) {
+    return 6;
+  }
+  return 20;
+}
+
+function defaultMaxPositionLossPct(riskProfile: string): number {
+  const lower = riskProfile.toLowerCase();
+  if (lower.includes("conserv") || lower.includes("preserv")) return 1.5;
+  if (lower.includes("growth") || lower.includes("aggress") || lower.includes("tactical")) {
+    return 3.5;
+  }
+  return 2.5;
+}
+
 /**
- * Transparent, non-hardcoded Decision Scoring & Investor Constraint Gate:
- * - Accepts ANY dynamic factor scores & custom weights (automatically re-normalizing
- *   when asset-specific factors like corporate fundamentals are omitted for Gold/FX/Crypto).
- * - Applies deterministic Investor Suitability & Mandate Constraints AFTER research scoring:
- *   a 95/100 research score still becomes "Avoid" or "No Action" if constraints are violated.
+ * 5-Gate Sequential Recommendation Engine + Constrained Risk-Budget Position Sizing:
+ * - Gate 1: Data Quality (fresh, verified inputs)
+ * - Gate 2: Investment Quality (fundamentals, valuation, evidence)
+ * - Gate 3: Investor Suitability (hard exclusions, liquidity runway, risk capacity)
+ * - Gate 4: Portfolio Impact (direct + ETF look-through concentration cap)
+ * - Gate 5: Opportunity & Timing (valuation discipline & staged-entry trigger)
+ *
+ * A high research score can NEVER override a failed safety, data-quality, or suitability gate.
  */
 export class DecisionScoringService {
-  constructor(private readonly suitability = new SuitabilityService()) {}
+  constructor(
+    private readonly suitability = new SuitabilityService(),
+    private readonly lookThrough = new LookThroughExposureService()
+  ) {}
 
   evaluate(params: {
     profile: InvestorProfile;
@@ -27,6 +70,9 @@ export class DecisionScoringService {
     factorScores: Record<string, number>; // each 0..100
     customWeights?: Record<string, number>;
     assetClass?: string;
+    estimatedDownsideLossPct?: number;
+    maxPortfolioLossPct?: number;
+    dataQualityWarnings?: string[];
   }): DecisionScoreCard {
     const cleanScores: Record<string, number> = {};
     for (const [key, val] of Object.entries(params.factorScores)) {
@@ -36,16 +82,13 @@ export class DecisionScoringService {
     }
 
     const activeKeys = Object.keys(cleanScores);
-    const baseline = BASELINE_SCORING_WEIGHTS as Record<string, number>;
-
-    // Compute raw weights strictly for supplied factors, then normalize to 1.0
     const rawWeights: Record<string, number> = {};
     let totalWeight = 0;
     for (const key of activeKeys) {
       const w =
         params.customWeights?.[key] !== undefined
           ? Math.max(0, params.customWeights[key])
-          : baseline[key] ?? 1 / Math.max(1, activeKeys.length);
+          : BASELINE_SCORING_WEIGHTS[key] ?? 1 / Math.max(1, activeKeys.length);
       rawWeights[key] = w;
       totalWeight += w;
     }
@@ -53,7 +96,10 @@ export class DecisionScoringService {
     const effectiveWeights: Record<string, number> = {};
     let weightedScore = 0;
     for (const key of activeKeys) {
-      const norm = totalWeight > 0 ? rawWeights[key] / totalWeight : 1 / Math.max(1, activeKeys.length);
+      const norm =
+        totalWeight > 0
+          ? rawWeights[key] / totalWeight
+          : 1 / Math.max(1, activeKeys.length);
       effectiveWeights[key] = Number(norm.toFixed(4));
       weightedScore += cleanScores[key] * norm;
     }
@@ -68,21 +114,339 @@ export class DecisionScoringService {
             ? "Neutral"
             : "Weak";
 
+    const cashFlow = this.suitability.computeCashFlow(params.profile);
     const suitability = this.suitability.evaluateAllocation(params.profile, {
       symbol: params.symbol,
       assetClass: params.assetClass,
       proposedAmountUsd: params.proposedAmountUsd,
     });
+    const ltReport = this.lookThrough.analyze(params.profile, cashFlow);
+
+    const totalValue = Math.max(1, params.profile.portfolio.totalValue);
+    const upperSym = suitability.symbol.toUpperCase();
+    const ltIssuer = ltReport.issuerExposures.find(
+      (i) => i.symbol.toUpperCase() === upperSym
+    );
+    const currentLookThroughUsd = ltIssuer
+      ? ltIssuer.totalUsd
+      : suitability.currentHoldingValueUsd;
+    const projectedLookThroughWeightPct = Number(
+      (((currentLookThroughUsd + params.proposedAmountUsd) / totalValue) * 100).toFixed(2)
+    );
+
+    const lowerClass = suitability.assetClass.toLowerCase();
+    const isCrypto = lowerClass.includes("crypto") || lowerClass.includes("digital");
+    const isCommodity = lowerClass.includes("commod");
+    const isSingleStock = !isCrypto && !isCommodity && lowerClass.includes("single");
+
+    const applicableCapPct = isCrypto
+      ? params.profile.constraints.maxCryptoPct
+      : isCommodity
+        ? params.profile.constraints.maxCommoditiesPct
+        : isSingleStock
+          ? params.profile.constraints.maxSingleStockPct
+          : 100;
+
+    // ── 5 SEQUENTIAL DECISION GATES ──
+    const warnings = params.dataQualityWarnings ?? [];
+    const hasCriticalDataErr = warnings.some((w) =>
+      /^(STALE_FILING|SANITY_|EXTREME_TICK)/i.test(w)
+    );
+    const gate1: DecisionGate =
+      activeKeys.length === 0 || hasCriticalDataErr
+        ? {
+            gateNumber: 1,
+            gateId: "data_quality",
+            label: "Data Quality",
+            status: "fail",
+            reason:
+              activeKeys.length === 0
+                ? "No verified factor inputs supplied."
+                : `Critical data quality warning: ${warnings[0]}`,
+          }
+        : warnings.length > 0
+          ? {
+              gateNumber: 1,
+              gateId: "data_quality",
+              label: "Data Quality",
+              status: "caution",
+              reason: warnings[0],
+            }
+          : {
+              gateNumber: 1,
+              gateId: "data_quality",
+              label: "Data Quality",
+              status: "pass",
+              reason: `${activeKeys.length} verified research dimensions scored with zero sanity errors.`,
+            };
+
+    const gate2: DecisionGate =
+      compositeResearchScore < 45
+        ? {
+            gateNumber: 2,
+            gateId: "investment_quality",
+            label: "Investment Quality",
+            status: "fail",
+            reason: `Composite research quality (${compositeResearchScore}/100) is weak.`,
+          }
+        : compositeResearchScore < 60
+          ? {
+              gateNumber: 2,
+              gateId: "investment_quality",
+              label: "Investment Quality",
+              status: "caution",
+              reason: `Composite research quality (${compositeResearchScore}/100) is neutral — monitor before committing.`,
+            }
+          : {
+              gateNumber: 2,
+              gateId: "investment_quality",
+              label: "Investment Quality",
+              status: "pass",
+              reason: `${researchSignal} investment thesis (${compositeResearchScore}/100).`,
+            };
+
+    const hardExclusion = suitability.recommendedAction === "Avoid";
+    const runwayBreached =
+      suitability.postTradeRunwayMonths <
+      params.profile.constraints.minEmergencyRunwayMonths;
+    const gate3: DecisionGate = hardExclusion
+      ? {
+          gateNumber: 3,
+          gateId: "investor_suitability",
+          label: "Investor Suitability",
+          status: "fail",
+          reason:
+            suitability.warnings.find((w) => /exclusion/i.test(w)) ??
+            "Violates investor hard exclusion.",
+        }
+      : runwayBreached
+        ? {
+            gateNumber: 3,
+            gateId: "investor_suitability",
+            label: "Investor Suitability",
+            status: "fail",
+            reason: `Post-trade runway (${suitability.postTradeRunwayMonths} mo) breaches ${params.profile.constraints.minEmergencyRunwayMonths} mo emergency floor.`,
+          }
+        : ltReport.riskCapacity.financialRiskCapacity === "Constrained"
+          ? {
+              gateNumber: 3,
+              gateId: "investor_suitability",
+              label: "Investor Suitability",
+              status: "caution",
+              reason: "Financial risk capacity is currently constrained despite acceptable runway.",
+            }
+          : {
+              gateNumber: 3,
+              gateId: "investor_suitability",
+              label: "Investor Suitability",
+              status: "pass",
+              reason: `Fits mandate & ${ltReport.riskCapacity.financialRiskCapacity} financial risk capacity (${suitability.postTradeRunwayMonths} mo post-trade runway).`,
+            };
+
+    const lookThroughBreached =
+      projectedLookThroughWeightPct > applicableCapPct;
+    const directCapBreached = suitability.warnings.some((w) => /cap/i.test(w));
+    const gate4: DecisionGate =
+      directCapBreached || lookThroughBreached
+        ? {
+            gateNumber: 4,
+            gateId: "portfolio_impact",
+            label: "Portfolio Impact",
+            status: "fail",
+            reason:
+              ltIssuer && ltIssuer.indirectViaEtfsUsd > 0
+                ? `Projected ETF look-through weight (${projectedLookThroughWeightPct}%) exceeds ${applicableCapPct}% cap (includes indirect ETF exposure).`
+                : `Projected weight (${suitability.projectedWeightPct}%) exceeds ${applicableCapPct}% category cap.`,
+          }
+        : projectedLookThroughWeightPct >= applicableCapPct * 0.85 &&
+            applicableCapPct < 100
+          ? {
+              gateNumber: 4,
+              gateId: "portfolio_impact",
+              label: "Portfolio Impact",
+              status: "caution",
+              reason: `Projected look-through weight (${projectedLookThroughWeightPct}%) approaches ${applicableCapPct}% cap.`,
+            }
+          : {
+              gateNumber: 4,
+              gateId: "portfolio_impact",
+              label: "Portfolio Impact",
+              status: "pass",
+              reason: `Projected look-through weight (${projectedLookThroughWeightPct}%) remains within ${applicableCapPct}% cap.`,
+            };
+
+    const valScore = cleanScores.valuation;
+    const momScore = cleanScores.momentum;
+    const estLossPct = Math.max(
+      2,
+      Math.min(
+        90,
+        params.estimatedDownsideLossPct ??
+          defaultDownsideLossPct(suitability.assetClass, upperSym)
+      )
+    );
+    const expensiveValuation = valScore !== undefined && valScore < 45;
+    const volatileOrWeakTiming =
+      (momScore !== undefined && momScore < 50) || estLossPct >= 25;
+
+    const gate5: DecisionGate = expensiveValuation
+      ? {
+          gateNumber: 5,
+          gateId: "opportunity_timing",
+          label: "Opportunity & Timing",
+          status: "caution",
+          reason: `Valuation score (${valScore}/100) indicates limited margin of safety — wait for better entry or stage gradually.`,
+        }
+      : volatileOrWeakTiming
+        ? {
+            gateNumber: 5,
+            gateId: "opportunity_timing",
+            label: "Opportunity & Timing",
+            status: "caution",
+            reason: `Elevated downside volatility (${estLossPct}% est. drawdown) — stage entry across tranches instead of lump sum.`,
+          }
+        : {
+            gateNumber: 5,
+            gateId: "opportunity_timing",
+            label: "Opportunity & Timing",
+            status: "pass",
+            reason: `Acceptable entry profile (${estLossPct}% modeled downside).`,
+          };
+
+    const gates: DecisionGate[] = [gate1, gate2, gate3, gate4, gate5];
+
+    // ── CONSTRAINED RISK-BUDGET POSITION SIZING ──
+    const maxLossPct =
+      params.maxPortfolioLossPct ??
+      defaultMaxPositionLossPct(params.profile.riskProfile);
+    const maxAcceptablePortfolioLossUsd = Number(
+      ((totalValue * maxLossPct) / 100).toFixed(0)
+    );
+    const riskBudgetAmountUsd = Number(
+      (maxAcceptablePortfolioLossUsd / (estLossPct / 100)).toFixed(0)
+    );
+    const minCashFloor =
+      cashFlow.essentialMonthlyOutflows *
+      params.profile.constraints.minEmergencyRunwayMonths;
+    const cashRunwayHeadroomUsd = Number(
+      Math.max(0, params.profile.portfolio.liquidCash - minCashFloor).toFixed(0)
+    );
+
+    const currentCategoryExposureUsd = isCrypto
+      ? params.profile.portfolio.holdings
+          .filter((h) => /crypto|digital/i.test(h.assetClass))
+          .reduce((s, h) => s + h.marketValue, 0)
+      : isCommodity
+        ? params.profile.portfolio.holdings
+            .filter((h) => /commod/i.test(h.assetClass))
+            .reduce((s, h) => s + h.marketValue, 0)
+        : currentLookThroughUsd;
+
+    const concentrationCapHeadroomUsd = hardExclusion
+      ? 0
+      : Number(
+          Math.max(
+            0,
+            (applicableCapPct / 100) * totalValue - currentCategoryExposureUsd
+          ).toFixed(0)
+        );
+
+    const criticalGateFailed =
+      gate1.status === "fail" ||
+      gate2.status === "fail" ||
+      gate3.status === "fail" ||
+      gate4.status === "fail";
+
+    const rawMaxSafe = Math.min(
+      riskBudgetAmountUsd,
+      cashRunwayHeadroomUsd,
+      concentrationCapHeadroomUsd
+    );
+    const maxSafeAmountUsd =
+      hardExclusion || gate1.status === "fail" || gate2.status === "fail"
+        ? 0
+        : Number(Math.max(0, rawMaxSafe).toFixed(0));
+
+    let bindingConstraint = "Single-position risk budget";
+    if (hardExclusion) {
+      bindingConstraint = "Investor hard exclusion (0% permitted)";
+    } else if (gate1.status === "fail") {
+      bindingConstraint = "Failed data quality gate";
+    } else if (gate2.status === "fail") {
+      bindingConstraint = "Weak investment quality";
+    } else if (
+      concentrationCapHeadroomUsd <= cashRunwayHeadroomUsd &&
+      concentrationCapHeadroomUsd <= riskBudgetAmountUsd
+    ) {
+      bindingConstraint = `${applicableCapPct}% concentration / look-through cap`;
+    } else if (
+      cashRunwayHeadroomUsd <= riskBudgetAmountUsd &&
+      cashRunwayHeadroomUsd <= concentrationCapHeadroomUsd
+    ) {
+      bindingConstraint = `${params.profile.constraints.minEmergencyRunwayMonths}-month emergency cash runway floor`;
+    }
+
+    const effectiveAllocUsd = Math.min(params.proposedAmountUsd, maxSafeAmountUsd);
+    const entryStrategy: PositionSizingPlan["entryStrategy"] =
+      criticalGateFailed || maxSafeAmountUsd <= 0 || expensiveValuation
+        ? "do_not_enter"
+        : gate5.status === "caution"
+          ? "staged_tranches"
+          : "lump_sum";
+    const recommendedTranches =
+      entryStrategy === "do_not_enter"
+        ? 0
+        : entryStrategy === "staged_tranches"
+          ? 3
+          : 1;
+    const trancheSizeUsd =
+      recommendedTranches > 0
+        ? Number((effectiveAllocUsd / recommendedTranches).toFixed(0))
+        : 0;
+
+    const positionSizing: PositionSizingPlan = {
+      proposedAmountUsd: params.proposedAmountUsd,
+      maxSafeAmountUsd,
+      riskBudgetAmountUsd,
+      cashRunwayHeadroomUsd,
+      concentrationCapHeadroomUsd,
+      bindingConstraint,
+      estimatedDownsideLossPct: estLossPct,
+      maxAcceptablePortfolioLossUsd,
+      entryStrategy,
+      recommendedTranches,
+      trancheSizeUsd,
+      sizingNote:
+        entryStrategy === "do_not_enter"
+          ? `Do not commit capital (${bindingConstraint}; max safe headroom $${maxSafeAmountUsd.toLocaleString("en-US")}).`
+          : entryStrategy === "staged_tranches"
+            ? `Stage up to $${effectiveAllocUsd.toLocaleString("en-US")} across ${recommendedTranches} tranches (~$${trancheSizeUsd.toLocaleString("en-US")} each); bounded by ${bindingConstraint}.`
+            : `Up to $${effectiveAllocUsd.toLocaleString("en-US")} fits within risk budget ($${riskBudgetAmountUsd.toLocaleString("en-US")}), runway, and cap; bounded by ${bindingConstraint}.`,
+    };
+
+    // ── FINAL GATE-CONSTRAINED DECISION ──
+    const allFlags = [...suitability.warnings];
+    if (lookThroughBreached && !directCapBreached) {
+      allFlags.push(gate4.reason);
+    }
 
     let finalDecision: DecisionScoreCard["finalDecision"] = "No Action";
     let overrideReason: string | null = null;
 
-    if (suitability.recommendedAction === "Avoid") {
+    if (hardExclusion) {
       finalDecision = "Avoid";
-      overrideReason = `Research signal (${compositeResearchScore}/100) overridden by investor hard exclusion.`;
-    } else if (!suitability.suitable) {
+      overrideReason = `Research signal (${compositeResearchScore}/100) overridden by investor hard exclusion (Gate 3).`;
+    } else if (gate1.status === "fail") {
       finalDecision = "No Action";
-      overrideReason = `Research signal (${compositeResearchScore}/100) blocked by portfolio concentration or emergency runway constraint.`;
+      overrideReason = `Blocked at Gate 1 (Data Quality): ${gate1.reason}`;
+    } else if (gate3.status === "fail" || gate4.status === "fail") {
+      finalDecision = "No Action";
+      overrideReason = `Research signal (${compositeResearchScore}/100) blocked by portfolio concentration, look-through overlap, or emergency runway constraint.`;
+    } else if (gate2.status === "fail") {
+      finalDecision = "Avoid";
+    } else if (expensiveValuation) {
+      finalDecision = "Hold / Monitor";
+      overrideReason = `Strong asset but Gate 5 (Valuation ${valScore}/100) flags expensive entry — monitor for pullback.`;
     } else if (compositeResearchScore >= 65) {
       finalDecision = "Consider";
     } else if (compositeResearchScore >= 45) {
@@ -93,19 +457,22 @@ export class DecisionScoringService {
 
     return {
       investorName: params.profile.displayName,
-      symbol: suitability.symbol,
+      symbol: upperSym,
       proposedAmountUsd: params.proposedAmountUsd,
       factorScores: cleanScores,
       effectiveWeights,
       compositeResearchScore,
       researchSignal,
+      gates,
+      positionSizing,
       finalDecision,
       overrideReason,
-      suitabilityFlags: suitability.warnings,
+      suitabilityFlags: allFlags,
       postTradeRunwayMonths: suitability.postTradeRunwayMonths,
       projectedWeightPct: suitability.projectedWeightPct,
+      projectedLookThroughWeightPct,
       calibrationNote:
-        "Factor weights are dynamically normalized over supplied signals and can be calibrated per investor or from Knowledge Loop outcomes.",
+        "5 sequential gates execute before ranking; weights auto-normalize across supplied dimensions and risk-budget sizing caps exposure by max loss, runway, and ETF look-through limits.",
     };
   }
 }

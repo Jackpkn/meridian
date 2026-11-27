@@ -5,6 +5,7 @@ import type { AssistantVisualBrief } from "@/core/domain/visuals";
 import { cn } from "@/lib/cn";
 import { AttributionChartCard } from "./attribution-chart-card";
 import { CausalChainDrawer } from "./causal-chain-drawer";
+import { DecisionGatesCard } from "./decision-gates-card";
 import { PortfolioGuardrailsCard } from "./guardrails-card";
 import { PriceSparklineCard } from "./price-sparkline-card";
 
@@ -20,13 +21,16 @@ export function VisualBriefPanel({ visuals }: VisualBriefPanelProps) {
     !hasPrice &&
     !hasAttribution &&
     !visuals.portfolioGuardrails &&
-    !visuals.causalChain
+    !visuals.causalChain &&
+    !visuals.decisionGates
   ) {
     return null;
   }
 
   return (
     <div className="space-y-2">
+      {visuals.decisionGates && <DecisionGatesCard data={visuals.decisionGates} />}
+
       {(hasPrice || hasAttribution) && (
         <div
           className={cn(

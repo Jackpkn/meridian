@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  DecisionGateSchema,
+  PositionSizingPlanSchema,
+} from "./decision";
 
 export const PriceChartPointSchema = z.object({
   date: z.string(),
@@ -121,11 +125,23 @@ export type PortfolioGuardrailsVisual = z.infer<
   typeof PortfolioGuardrailsVisualSchema
 >;
 
+export const DecisionGatesVisualSchema = z.object({
+  symbol: z.string(),
+  finalDecision: z.enum(["Consider", "Hold / Monitor", "No Action", "Avoid"]),
+  compositeResearchScore: z.number(),
+  overrideReason: z.string().nullable(),
+  gates: z.array(DecisionGateSchema),
+  positionSizing: PositionSizingPlanSchema,
+});
+
+export type DecisionGatesVisual = z.infer<typeof DecisionGatesVisualSchema>;
+
 export const AssistantVisualBriefSchema = z.object({
   priceChart: PriceSparklineVisualSchema.optional(),
   attributionChart: AttributionWaterfallVisualSchema.optional(),
   causalChain: CausalChainVisualSchema.optional(),
   portfolioGuardrails: PortfolioGuardrailsVisualSchema.optional(),
+  decisionGates: DecisionGatesVisualSchema.optional(),
 });
 
 export type AssistantVisualBrief = z.infer<typeof AssistantVisualBriefSchema>;

@@ -22,14 +22,49 @@ export const CompanyFundamentalsSchema = z.object({
 export type CompanyFundamentals = z.infer<typeof CompanyFundamentalsSchema>;
 
 export const ScoringWeightsSchema = z.object({
-  fundamentals: z.number().min(0).default(0.3),
-  valuation: z.number().min(0).default(0.25),
-  quantitative: z.number().min(0).default(0.2),
-  macro: z.number().min(0).default(0.15),
+  fundamentals: z.number().min(0).default(0.2),
+  valuation: z.number().min(0).default(0.15),
+  quality: z.number().min(0).default(0.15),
+  momentum: z.number().min(0).default(0.1),
   event: z.number().min(0).default(0.1),
+  portfolio_fit: z.number().min(0).default(0.15),
+  risk_adjusted: z.number().min(0).default(0.15),
 });
 
 export type ScoringWeights = z.infer<typeof ScoringWeightsSchema>;
+
+export const DecisionGateSchema = z.object({
+  gateNumber: z.number().int().min(1).max(5),
+  gateId: z.enum([
+    "data_quality",
+    "investment_quality",
+    "investor_suitability",
+    "portfolio_impact",
+    "opportunity_timing",
+  ]),
+  label: z.string(),
+  status: z.enum(["pass", "caution", "fail"]),
+  reason: z.string(),
+});
+
+export type DecisionGate = z.infer<typeof DecisionGateSchema>;
+
+export const PositionSizingPlanSchema = z.object({
+  proposedAmountUsd: z.number(),
+  maxSafeAmountUsd: z.number(),
+  riskBudgetAmountUsd: z.number(),
+  cashRunwayHeadroomUsd: z.number(),
+  concentrationCapHeadroomUsd: z.number(),
+  bindingConstraint: z.string(),
+  estimatedDownsideLossPct: z.number(),
+  maxAcceptablePortfolioLossUsd: z.number(),
+  entryStrategy: z.enum(["lump_sum", "staged_tranches", "do_not_enter"]),
+  recommendedTranches: z.number().int().min(0).max(6),
+  trancheSizeUsd: z.number(),
+  sizingNote: z.string(),
+});
+
+export type PositionSizingPlan = z.infer<typeof PositionSizingPlanSchema>;
 
 export const DecisionScoreCardSchema = z.object({
   investorName: z.string(),
@@ -39,11 +74,14 @@ export const DecisionScoreCardSchema = z.object({
   effectiveWeights: z.record(z.string(), z.number()),
   compositeResearchScore: z.number().min(0).max(100),
   researchSignal: z.enum(["Strong", "Constructive", "Neutral", "Weak"]),
+  gates: z.array(DecisionGateSchema),
+  positionSizing: PositionSizingPlanSchema,
   finalDecision: z.enum(["Consider", "Hold / Monitor", "No Action", "Avoid"]),
   overrideReason: z.string().nullable(),
   suitabilityFlags: z.array(z.string()),
   postTradeRunwayMonths: z.number(),
   projectedWeightPct: z.number(),
+  projectedLookThroughWeightPct: z.number(),
   calibrationNote: z.string(),
 });
 

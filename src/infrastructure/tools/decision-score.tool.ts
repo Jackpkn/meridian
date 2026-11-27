@@ -16,7 +16,7 @@ export function createDecisionScoringTool(
     name: "score_investment_decision",
     category: "portfolio",
     description:
-      "Compute a transparent weighted research score over any custom factor scores (0-100) and custom weights (never hardcoded — pass any dimensions relevant to the asset, e.g. fundamentals, valuation, quantitative, macro, event, positioning, carry), then apply the active investor's hard exclusions, concentration caps, and emergency runway gate.",
+      "Run Meridian's 5-Gate Sequential Recommendation Engine (Data Quality -> Investment Quality -> Investor Suitability -> Portfolio Impact & ETF Look-Through -> Opportunity/Timing) plus Constrained Risk-Budget Position Sizing over any custom factor scores (0-100) and custom weights.",
     inputSchema: {
       type: "object",
       properties: {
@@ -35,12 +35,22 @@ export function createDecisionScoringTool(
         factor_scores_json: {
           type: "string",
           description:
-            "JSON object mapping any factor name to a 0-100 score, e.g. {\"fundamentals\":85,\"valuation\":55,\"quantitative\":70,\"macro\":60,\"event\":40}.",
+            "JSON object mapping any factor name to a 0-100 score, e.g. {\"fundamentals\":85,\"valuation\":55,\"quality\":88,\"momentum\":60,\"event\":70,\"portfolio_fit\":65,\"risk_adjusted\":72}.",
         },
         custom_weights_json: {
           type: "string",
           description:
             "Optional JSON object mapping factor names to custom weights (auto-normalized to sum to 1.0).",
+        },
+        estimated_downside_loss_pct: {
+          type: "number",
+          description:
+            "Optional estimated downside stress loss % for position sizing (e.g. 25 for a 25% drawdown scenario).",
+        },
+        max_portfolio_loss_pct: {
+          type: "number",
+          description:
+            "Optional max acceptable single-position loss as % of total portfolio (defaults by investor risk profile).",
         },
       },
       required: ["symbol", "proposed_amount_usd", "factor_scores_json"],
@@ -75,6 +85,14 @@ export function createDecisionScoringTool(
         assetClass: typeof args.asset_class === "string" ? args.asset_class : undefined,
         factorScores,
         customWeights,
+        estimatedDownsideLossPct:
+          typeof args.estimated_downside_loss_pct === "number"
+            ? args.estimated_downside_loss_pct
+            : undefined,
+        maxPortfolioLossPct:
+          typeof args.max_portfolio_loss_pct === "number"
+            ? args.max_portfolio_loss_pct
+            : undefined,
       });
     },
   };
