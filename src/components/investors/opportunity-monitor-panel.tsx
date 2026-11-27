@@ -13,8 +13,10 @@ import {
   RefreshCw,
   Send,
 } from "lucide-react";
-import type { MonitorAlert } from "@/core/services/opportunity-monitor.service";
-import type { LiveTickerQuoteSummary } from "@/app/api/monitor/route";
+import type {
+  LiveTickerQuoteSummary,
+  MonitorAlert,
+} from "@/core/services/opportunity-monitor.service";
 import { useWorkspace } from "@/components/layout/app-shell";
 import { useUiStore } from "@/store/ui-store";
 import { cn } from "@/lib/cn";

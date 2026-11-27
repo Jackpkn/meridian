@@ -9,7 +9,7 @@ import { DataQualityGuardService } from "./data-quality-guard.service";
 
 interface PoolNumber {
   value: number;
-  kind: "currency" | "percent" | "bps" | "any";
+  kind: "currency" | "percent" | "bps" | "scalar" | "any";
   symbol?: string;
   currency?: string;
   toolName: string;
@@ -25,11 +25,34 @@ const BPS_REGEX = /(?<!\w)([+-]?\d+(?:\.\d+)?)\s*(?:bps|basis\s+points?)\b/gi;
 function inferPoolKind(fieldPath: string): PoolNumber["kind"] {
   const lower = fieldPath.toLowerCase();
   if (/bps|basis/.test(lower)) return "bps";
-  if (/pct|percent|margin|rate|yield|ratio|weight|drawdown|return|vol|var|cvar|growth|apr/.test(lower)) {
+  // Check explicit dimensionless / statistical scalars before general keywords (e.g. effectiveWeights, pValue, factorScores)
+  if (
+    /factorscores|effectiveweights|pvalue|zscore|tstat|fstat|r2|rsquared|sharpe|sortino|brier|gatenumber/.test(
+      lower
+    )
+  ) {
+    return "scalar";
+  }
+  if (/pct|percent|margin|rate|yield|weight|drawdown|return|vol|var|cvar|growth|apr|spread|oas/.test(lower)) {
     return "percent";
   }
-  if (/usd|value|cash|income|price|close|high|low|basis|amount|budget|headroom|impact|drag|fee|debt|revenue|balance|payment|surplus|outflow|living|savings/.test(lower)) {
+  if (
+    /usd|dollar|cash|income|price|close|high|low|amount|budget|headroom|drag|fee|debt|revenue|balance|payment|surplus|outflow|living|savings|reserves|gain|loss|cost|value/.test(
+      lower
+    )
+  ) {
     return "currency";
+  }
+  if (/delta|move|change/.test(lower)) {
+    return "percent";
+  }
+  // Remaining dimensionless counts, horizons, and scores MUST NOT verify currency or percent claims
+  if (
+    /score|count|tranche|month|year|day|hour|share|qty|quantity|rank|window|period|lag|obs|sample|length|beta|corr|horizon|ratio/.test(
+      lower
+    )
+  ) {
+    return "scalar";
   }
   return "any";
 }
@@ -98,15 +121,47 @@ function collectGroundTruth(
       toolName,
       fieldPath,
     });
-    // Common financial unit equivalences (e.g. 0.42 pct pts <-> 42 bps; ratio 0.556 <-> 55.6%)
-    if (Math.abs(val) > 0 && Math.abs(val) <= 10) {
+    // Exact unit conversions (never allow raw 15 bps to falsely verify 15%!)
+    if (inferredKind === "bps" && val !== 0) {
       numbers.push({
-        value: Number((val * 100).toFixed(4)),
-        kind: inferredKind === "currency" ? "any" : "bps",
+        value: Number((val / 100).toFixed(4)),
+        kind: "percent",
         symbol: ctxMeta?.symbol,
         currency: ctxMeta?.currency,
         toolName,
-        fieldPath: `${fieldPath} (x100)`,
+        fieldPath: `${fieldPath} (/100 to %)`,
+      });
+    } else if (inferredKind === "percent" && Math.abs(val) > 0 && Math.abs(val) <= 25) {
+      numbers.push({
+        value: Number((val * 100).toFixed(4)),
+        kind: "bps",
+        symbol: ctxMeta?.symbol,
+        currency: ctxMeta?.currency,
+        toolName,
+        fieldPath: `${fieldPath} (x100 to bps)`,
+      });
+    } else if (
+      inferredKind === "scalar" &&
+      Math.abs(val) > 0 &&
+      Math.abs(val) <= 1 &&
+      /pvalue|r2|rsquared|corr|effectiveweights|ratio/i.test(fieldPath)
+    ) {
+      numbers.push({
+        value: Number((val * 100).toFixed(4)),
+        kind: "percent",
+        symbol: ctxMeta?.symbol,
+        currency: ctxMeta?.currency,
+        toolName,
+        fieldPath: `${fieldPath} (x100 to %)`,
+      });
+    } else if (inferredKind === "any" && Math.abs(val) > 0 && Math.abs(val) <= 1) {
+      numbers.push({
+        value: Number((val * 100).toFixed(4)),
+        kind: "percent",
+        symbol: ctxMeta?.symbol,
+        currency: ctxMeta?.currency,
+        toolName,
+        fieldPath: `${fieldPath} (x100 to %)`,
       });
     }
     return;
@@ -164,13 +219,9 @@ function kindsCompatible(
   claimKind: VerifiedClaimMatch["kind"],
   poolKind: PoolNumber["kind"]
 ): boolean {
+  if (poolKind === "scalar") return false;
   if (poolKind === "any") return true;
-  if (claimKind === poolKind) return true;
-  // Percentages & bps can legitimately cross-convert (e.g. 0.42% <-> 42 bps)
-  if ((claimKind === "bps" && poolKind === "percent") || (claimKind === "percent" && poolKind === "bps")) {
-    return true;
-  }
-  return false;
+  return claimKind === poolKind;
 }
 
 /**

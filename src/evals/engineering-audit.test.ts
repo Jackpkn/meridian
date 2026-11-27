@@ -329,6 +329,26 @@ describe("Empirical Engineering Audit Suite (Section 4 Benchmarks)", () => {
     });
     expect(goodReceipt.status).toBe("verified");
     expect(goodReceipt.unverifiedClaims).toHaveLength(0);
+
+    // Live-audit regression guard: dimensionless factorScore (60) must NEVER verify $60,
+    // and raw expenseRatioBps (19 bps = 0.19%) must NEVER verify 19%!
+    const unitMismatchReceipt = verifier.verify({
+      responseText: "The fee is $60 and the allocation returned 19%.",
+      userPrompt: "Check fee and return",
+      investorContext: ctx,
+      toolOutputs: [
+        {
+          toolName: "score_investment_decision",
+          output: {
+            factorScores: { event: 60 },
+            taxAndCostImpact: { expenseRatioBps: 19 },
+          },
+        },
+      ],
+    });
+    expect(unitMismatchReceipt.unverifiedClaims.map((c) => c.rawText)).toEqual(
+      expect.arrayContaining(["$60", "19%"])
+    );
   });
 
   it("Audit 3: multi-profile 5-gate, multi-jurisdiction tax (US/IN/UK/SG), opportunity-cost debt check, look-through completeness & universe screener", () => {
@@ -457,6 +477,19 @@ describe("Empirical Engineering Audit Suite (Section 4 Benchmarks)", () => {
       datedReturnsBySymbol: {},
     });
     expect(risk.modelAssumptionsAndLimitations.length).toBeGreaterThanOrEqual(3);
+
+    // 7. Live-audit regression guard: buying $15k GLD when Elena already holds $70k IAU
+    // MUST aggregate the full commodities sleeve (9.88%, NOT 1.74%), expose $47k post-trade cash,
+    // and flag Elena's active NVDA look-through breach in preferredAlternativeSummary.
+    const elenaGld = engine.evaluate({
+      profile: elena,
+      symbol: "GLD",
+      proposedAmountUsd: 15_000,
+      factorScores: { fundamentals: 75, valuation: 68, portfolio_fit: 78 },
+    });
+    expect(elenaGld.projectedLookThroughWeightPct).toBeCloseTo(9.88, 1);
+    expect(elenaGld.postTradeLiquidCashUsd).toBe(47_000);
+    expect(elenaGld.preferredAlternativeSummary).toMatch(/Trim Overweight NVDA/i);
   });
 
   it("Audit 4: point-in-time learning loop blocks look-ahead bias and flags Lucky Outcome / Weak Process instead of rewarding bad research", () => {

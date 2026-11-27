@@ -16,7 +16,7 @@ export function createDecisionScoringTool(
     name: "score_investment_decision",
     category: "portfolio",
     description:
-      "Run Meridian's 5-Gate Sequential Recommendation Engine (Data Quality -> Investment Quality -> Investor Suitability -> Portfolio Impact & ETF Look-Through -> Opportunity/Timing) plus Constrained Risk-Budget Position Sizing over any custom factor scores (0-100) and custom weights.",
+      "Run Meridian's 5-Gate Sequential Recommendation Engine (Data Quality & Profile Freshness -> Investment Quality -> Investor Suitability -> Portfolio Impact & ETF/Fund Look-Through -> Opportunity/Timing), Jurisdiction-Specific Tax/Wash-Sale Cost Model, Alternative Opportunity-Cost Comparator (Cash/SGOV, High-APR Debt Paydown, Broad ETF, Overweight Trim), and Constrained Risk-Budget Position Sizing.",
     inputSchema: {
       type: "object",
       properties: {

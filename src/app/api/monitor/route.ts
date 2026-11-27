@@ -1,22 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { MarketMoveWindow } from "@/core/domain/market";
-import { OpportunityMonitorService } from "@/core/services/opportunity-monitor.service";
+import {
+  OpportunityMonitorService,
+  type LiveTickerQuoteSummary,
+} from "@/core/services/opportunity-monitor.service";
 import { getContainer } from "@/infrastructure/container";
 import { YahooBinancePriceAdapter } from "@/infrastructure/market/yahoo-binance-price.adapter";
 
 const monitor = new OpportunityMonitorService();
 const priceAdapter = new YahooBinancePriceAdapter();
-
-export interface LiveTickerQuoteSummary {
-  symbol: string;
-  resolvedSymbol: string;
-  provider: string;
-  endClose: number;
-  returnPct: number;
-  peakToTroughPct: number;
-  windowStart: string;
-  windowEnd: string;
-}
 
 async function fetchTrackedWindows(symbols: string[]): Promise<{
   windows: Record<string, MarketMoveWindow>;

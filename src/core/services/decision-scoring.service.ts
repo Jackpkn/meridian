@@ -132,20 +132,35 @@ export class DecisionScoringService {
 
     const totalValue = Math.max(1, params.profile.portfolio.totalValue);
     const upperSym = suitability.symbol.toUpperCase();
+    const lowerClass = suitability.assetClass.toLowerCase();
+    const isCrypto = lowerClass.includes("crypto") || lowerClass.includes("digital");
+    const isCommodity =
+      lowerClass.includes("commod") ||
+      lowerClass.includes("gold") ||
+      lowerClass.includes("precious");
+    const isSingleStock = !isCrypto && !isCommodity && lowerClass.includes("single");
+
     const ltIssuer = ltReport.issuerExposures.find(
       (i) => i.symbol.toUpperCase() === upperSym
     );
-    const currentLookThroughUsd = ltIssuer
-      ? ltIssuer.totalUsd
-      : suitability.currentHoldingValueUsd;
+    // For category-capped sleeves (commodities like IAU+GLD, or crypto like BTC+ETH),
+    // aggregate the entire sleeve so splitting gold across IAU and GLD cannot bypass the cap.
+    const currentCategorySleeveUsd = isCommodity
+      ? params.profile.portfolio.holdings
+          .filter((h) => /commod|gold|precious/i.test(h.assetClass))
+          .reduce((sum, h) => sum + h.marketValue, 0)
+      : isCrypto
+        ? params.profile.portfolio.holdings
+            .filter((h) => /crypto|digital/i.test(h.assetClass))
+            .reduce((sum, h) => sum + h.marketValue, 0)
+        : 0;
+    const currentLookThroughUsd = Math.max(
+      ltIssuer ? ltIssuer.totalUsd : suitability.currentHoldingValueUsd,
+      currentCategorySleeveUsd
+    );
     const projectedLookThroughWeightPct = Number(
       (((currentLookThroughUsd + params.proposedAmountUsd) / totalValue) * 100).toFixed(2)
     );
-
-    const lowerClass = suitability.assetClass.toLowerCase();
-    const isCrypto = lowerClass.includes("crypto") || lowerClass.includes("digital");
-    const isCommodity = lowerClass.includes("commod");
-    const isSingleStock = !isCrypto && !isCommodity && lowerClass.includes("single");
 
     const applicableCapPct = isCrypto
       ? params.profile.constraints.maxCryptoPct
@@ -518,6 +533,10 @@ export class DecisionScoringService {
       finalDecision,
       overrideReason,
       suitabilityFlags: allFlags,
+      postTradeLiquidCashUsd: Math.max(
+        0,
+        Number((params.profile.portfolio.liquidCash - params.proposedAmountUsd).toFixed(2))
+      ),
       postTradeRunwayMonths: suitability.postTradeRunwayMonths,
       projectedWeightPct: suitability.projectedWeightPct,
       projectedLookThroughWeightPct,

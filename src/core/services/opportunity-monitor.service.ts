@@ -25,6 +25,17 @@ export interface MonitorAlert {
   detectedAt: string;
 }
 
+export interface LiveTickerQuoteSummary {
+  symbol: string;
+  resolvedSymbol: string;
+  provider: string;
+  endClose: number;
+  returnPct: number;
+  peakToTroughPct: number;
+  windowStart: string;
+  windowEnd: string;
+}
+
 /**
  * Threshold-Only Proactive Opportunity & Risk Monitor (Pure Domain, Zero I/O):
  * Surfaces ONLY material portfolio breaches, trigger activations, excess idle cash drag,

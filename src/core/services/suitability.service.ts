@@ -85,22 +85,45 @@ export class SuitabilityService {
 
     if (isCrypto) {
       const currentCrypto = profile.portfolio.holdings
-        .filter((h) => h.assetClass.toLowerCase().includes("digital"))
+        .filter((h) => {
+          const lc = h.assetClass.toLowerCase();
+          return (
+            lc.includes("digital") ||
+            lc.includes("crypto") ||
+            CRYPTO_SYMBOLS.has(h.symbol.toUpperCase())
+          );
+        })
         .reduce((sum, h) => sum + h.marketValue, 0);
       const projectedCryptoPct = Number(
         (((currentCrypto + input.proposedAmountUsd) / totalValue) * 100).toFixed(2)
       );
       if (projectedCryptoPct > profile.constraints.maxCryptoPct) {
         warnings.push(
-          `Projected digital-asset allocation (${projectedCryptoPct}%) exceeds max cap (${profile.constraints.maxCryptoPct}%).`
+          `Projected digital-asset sleeve allocation (${projectedCryptoPct}%) exceeds max cap (${profile.constraints.maxCryptoPct}%).`
         );
       }
     }
 
-    if (isCommodity && projectedWeightPct > profile.constraints.maxCommoditiesPct) {
-      warnings.push(
-        `Projected commodities weight (${projectedWeightPct}%) exceeds max cap (${profile.constraints.maxCommoditiesPct}%).`
+    if (isCommodity) {
+      const currentCommodities = profile.portfolio.holdings
+        .filter((h) => {
+          const lc = h.assetClass.toLowerCase();
+          return (
+            lc.includes("commod") ||
+            lc.includes("gold") ||
+            lc.includes("precious") ||
+            COMMODITY_SYMBOLS.has(h.symbol.toUpperCase())
+          );
+        })
+        .reduce((sum, h) => sum + h.marketValue, 0);
+      const projectedCommoditiesPct = Number(
+        (((currentCommodities + input.proposedAmountUsd) / totalValue) * 100).toFixed(2)
       );
+      if (projectedCommoditiesPct > profile.constraints.maxCommoditiesPct) {
+        warnings.push(
+          `Projected commodities sleeve weight (${projectedCommoditiesPct}%) exceeds max cap (${profile.constraints.maxCommoditiesPct}%).`
+        );
+      }
     }
 
     if (isSingleStock && projectedWeightPct > profile.constraints.maxSingleStockPct) {

@@ -103,14 +103,16 @@ export class OpportunityCostService {
       (i) => i.breachesSingleStockCap
     );
     if (activeBreach && activeBreach.symbol.toUpperCase() !== sym) {
+      const materialBreach =
+        activeBreach.totalWeightPct > profile.constraints.maxSingleStockPct + 1;
       alternatives.push({
         id: "alt_trim_breach",
         label: `First Trim Overweight ${activeBreach.symbol} (${activeBreach.totalWeightPct}% > ${profile.constraints.maxSingleStockPct}% cap)`,
         category: "rebalance_trim",
         expectedAnnualBenefitPct: rfYield,
         downsideRiskPct: 0,
-        rationale: `Portfolio currently has an active hidden look-through breach in ${activeBreach.symbol} (${activeBreach.sources.join(" + ")}). Trimming concentrated risk should be evaluated alongside or ahead of new allocations.`,
-        beatsProposedTrade: false,
+        rationale: `Portfolio currently has an active hidden look-through breach in ${activeBreach.symbol} (${activeBreach.sources.join(" + ")}). Trimming concentrated risk should be prioritized ahead of deploying new capital.`,
+        beatsProposedTrade: materialBreach,
       });
     }
 

@@ -118,6 +118,7 @@ export const DecisionScoreCardSchema = z.object({
   finalDecision: z.enum(["Consider", "Hold / Monitor", "No Action", "Avoid"]),
   overrideReason: z.string().nullable(),
   suitabilityFlags: z.array(z.string()),
+  postTradeLiquidCashUsd: z.number().optional(),
   postTradeRunwayMonths: z.number(),
   projectedWeightPct: z.number(),
   projectedLookThroughWeightPct: z.number(),
