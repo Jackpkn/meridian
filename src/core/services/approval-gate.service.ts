@@ -1,4 +1,9 @@
-import type { AdvisorRole, ApprovalRequest } from "../domain/conversation";
+import type {
+  AdvisorRole,
+  ApprovalRequest,
+  PaperExecutionSpec,
+} from "../domain/conversation";
+import { PaperExecutionSpecSchema } from "../domain/conversation";
 import type { InvestorProfile } from "../domain/investor";
 import type {
   HitlResumeCheckpoint,
@@ -10,12 +15,14 @@ import type {
   InvestorRepositoryPort,
   MemoryStorePort,
 } from "../ports/repositories";
+import { PaperExecutionService } from "./paper-execution.service";
 
 export interface ApprovalGateDeps {
   investors: InvestorRepositoryPort;
   memory: MemoryStorePort;
   conversations: ConversationStorePort;
   locks: ThreadLockPort;
+  paperExecution?: PaperExecutionService;
 }
 
 export interface StageApprovalInput {
@@ -26,6 +33,7 @@ export interface StageApprovalInput {
   targetSummary: string;
   sizingOrScope: string;
   implications: string;
+  executionSpec?: PaperExecutionSpec;
   resumeCheckpoint?: HitlResumeCheckpoint;
 }
 
@@ -34,14 +42,53 @@ export interface ResolvedApprovalOutcome {
   responsePayload: Record<string, unknown>;
 }
 
+export function extractExecutionSpecFromArgs(
+  args: Record<string, unknown>
+): PaperExecutionSpec | undefined {
+  const rawKind = typeof args.execution_kind === "string" ? args.execution_kind.trim() : "";
+  if (!rawKind) return undefined;
+  const parsed = PaperExecutionSpecSchema.safeParse({
+    kind: rawKind,
+    symbol: typeof args.symbol === "string" && args.symbol.trim() ? args.symbol.trim().toUpperCase() : undefined,
+    fromSymbol:
+      typeof args.from_symbol === "string" && args.from_symbol.trim()
+        ? args.from_symbol.trim().toUpperCase()
+        : undefined,
+    toSymbol:
+      typeof args.to_symbol === "string" && args.to_symbol.trim()
+        ? args.to_symbol.trim().toUpperCase()
+        : undefined,
+    amountUsd:
+      typeof args.amount_usd === "number" && Number.isFinite(args.amount_usd)
+        ? args.amount_usd
+        : undefined,
+    assetClass:
+      typeof args.asset_class === "string" && args.asset_class.trim()
+        ? args.asset_class.trim()
+        : undefined,
+    name: typeof args.asset_name === "string" && args.asset_name.trim() ? args.asset_name.trim() : undefined,
+    newReviewTrigger:
+      typeof args.new_review_trigger === "string" && args.new_review_trigger.trim()
+        ? args.new_review_trigger.trim()
+        : undefined,
+  });
+  return parsed.success ? parsed.data : undefined;
+}
+
 /**
  * Enforces Meridian's controlled execution boundary via official Gemini API Human-in-the-Loop:
  * marks `stage_portfolio_action` with `requiresApproval: true` so the runtime intercepts the
  * `functionCall`, checkpoints the conversation (preserving `thoughtSignature`), pauses cleanly,
  * and resumes with a matching `functionResponse(id, name, response)` once the human decides.
+ * Upon approval, any structured `executionSpec` is deterministically applied to the investor's
+ * paper ledger with a full before/after audit manifest.
  */
 export class ApprovalGateService {
-  constructor(private readonly deps: ApprovalGateDeps) {}
+  private readonly paperExecution: PaperExecutionService;
+
+  constructor(private readonly deps: ApprovalGateDeps) {
+    this.paperExecution = deps.paperExecution ?? new PaperExecutionService();
+  }
 
   createStageActionTool(params: {
     runId: string;
@@ -54,13 +101,13 @@ export class ApprovalGateService {
       category: "portfolio",
       requiresApproval: true,
       description:
-        "Propose any trade, buy/sell order, portfolio rebalance, or mandate/trigger/exclusion change for explicit human approval. Calling this tool PAUSES execution immediately until the investor clicks Approve or Reject, then resumes with their exact decision and note.",
+        "Propose any trade, buy/sell order, portfolio rebalance, or mandate/trigger change for explicit human approval. Calling this tool PAUSES execution immediately until the investor clicks Approve or Reject, then resumes with their exact decision and note. Always populate execution_kind and the structured trade/trigger fields so approval deterministically updates the investor's paper ledger.",
       inputSchema: {
         type: "object",
         properties: {
           action_title: {
             type: "string",
-            description: "Concise title of the proposed action (e.g. 'Buy $15,000 IAU').",
+            description: "Concise title of the proposed action (e.g. 'Rebalance $25,000 CASH to SGOV').",
           },
           target_summary: {
             type: "string",
@@ -73,7 +120,41 @@ export class ApprovalGateService {
           implications: {
             type: "string",
             description:
-              "Suitability check outcome, runway/cap impact, and key risks for human review.",
+              "Suitability check outcome, tax/cost impact, runway/cap impact, and key risks for human review.",
+          },
+          execution_kind: {
+            type: "string",
+            enum: ["buy", "sell", "rebalance", "update_trigger", "advisory_only"],
+            description:
+              "Structured paper-ledger mutation executed upon approval: 'buy' (from CASH), 'sell' (to CASH), 'rebalance' (from_symbol -> to_symbol), 'update_trigger', or 'advisory_only'.",
+          },
+          symbol: {
+            type: "string",
+            description: "Target ticker for buy/sell (e.g. GLD, NVDA, SGOV).",
+          },
+          from_symbol: {
+            type: "string",
+            description: "Source ticker for rebalance/sell (e.g. CASH or NVDA).",
+          },
+          to_symbol: {
+            type: "string",
+            description: "Destination ticker for rebalance/buy (e.g. SGOV or IAU).",
+          },
+          amount_usd: {
+            type: "number",
+            description: "Exact USD notional amount for buy, sell, or rebalance.",
+          },
+          asset_class: {
+            type: "string",
+            description: "Optional asset class when adding a new holding.",
+          },
+          asset_name: {
+            type: "string",
+            description: "Optional display name when adding a new holding.",
+          },
+          new_review_trigger: {
+            type: "string",
+            description: "Complete replacement nextReviewTrigger string when execution_kind is 'update_trigger'.",
           },
         },
         required: [
@@ -98,6 +179,7 @@ export class ApprovalGateService {
             args.implications ||
               "Requires explicit advisor/investor approval before execution."
           ),
+          executionSpec: extractExecutionSpecFromArgs(args),
         });
         params.onStaged(approval);
         return {
@@ -127,6 +209,7 @@ export class ApprovalGateService {
       implications: params.implications,
       state: "pending",
       requestedAt: now,
+      ...(params.executionSpec ? { executionSpec: params.executionSpec } : {}),
       ...(params.resumeCheckpoint
         ? { resumeCheckpoint: params.resumeCheckpoint }
         : {}),
@@ -178,36 +261,83 @@ export class ApprovalGateService {
           decision: approval.state,
           approvalId: approval.id,
           actionTitle: approval.actionTitle,
+          executionSummary: approval.executionSummary ?? null,
         },
       };
     }
 
     const decidedAt = new Date().toISOString();
+    const profile = this.deps.investors.findByIdOrSlug(approval.investorId);
+    let manifestPath: string | undefined;
+    let executionSummary: string | undefined;
+    let paperExecutionPayload: Record<string, unknown> | null = null;
+
+    if (profile && params.decision === "approved") {
+      let beforeAudit: Record<string, unknown> = {
+        approvalId: approval.id,
+        state: "pending",
+      };
+      let afterAudit: Record<string, unknown> = {
+        state: "approved",
+        note: params.note ?? null,
+        decidedAt,
+      };
+
+      if (approval.executionSpec && approval.executionSpec.kind !== "advisory_only") {
+        const execResult = this.paperExecution.applyExecution(
+          profile,
+          approval.executionSpec
+        );
+        executionSummary = execResult.summary;
+        if (execResult.executed && this.deps.investors.saveProfile) {
+          this.deps.investors.saveProfile(execResult.updatedProfile);
+        }
+        beforeAudit = {
+          ...beforeAudit,
+          portfolioBefore: execResult.beforeSnapshot,
+        };
+        afterAudit = {
+          ...afterAudit,
+          paperExecuted: execResult.executed,
+          executionSummary: execResult.summary,
+          portfolioAfter: execResult.afterSnapshot,
+          warnings: execResult.warnings,
+        };
+        paperExecutionPayload = {
+          executed: execResult.executed,
+          kind: execResult.kind,
+          summary: execResult.summary,
+          newTotalValueUsd: execResult.afterSnapshot.totalValue,
+          newLiquidCashUsd: execResult.afterSnapshot.liquidCash,
+          newReviewTrigger: execResult.afterSnapshot.nextReviewTrigger,
+          updatedHoldings: execResult.afterSnapshot.holdings,
+          warnings: execResult.warnings,
+        };
+      }
+
+      manifestPath = this.deps.memory.writeAuditManifest({
+        investorSlug: profile.slug,
+        action: `approval_${approval.actionTitle}`,
+        before: beforeAudit,
+        after: afterAudit,
+      });
+      this.deps.memory.appendMemory({
+        investorSlug: profile.slug,
+        section: "research_note",
+        noteText: `${executionSummary ? `Paper executed: ${executionSummary}` : `Approved preview: ${approval.actionTitle} (${approval.sizingOrScope})`}${params.note ? ` — ${params.note}` : ""}`,
+        actorLabel: params.role,
+      });
+    }
+
     const updated: ApprovalRequest = {
       ...approval,
       state: params.decision,
       decidedAt,
       decidedByRole: params.role,
       decisionNote: params.note,
+      ...(executionSummary ? { executionSummary } : {}),
     };
     this.deps.conversations.upsertApproval(updated);
-
-    const profile = this.deps.investors.findByIdOrSlug(approval.investorId);
-    let manifestPath: string | undefined;
-    if (profile && params.decision === "approved") {
-      manifestPath = this.deps.memory.writeAuditManifest({
-        investorSlug: profile.slug,
-        action: `approval_${approval.actionTitle}`,
-        before: { approvalId: approval.id, state: "pending" },
-        after: { state: "approved", note: params.note ?? null, decidedAt },
-      });
-      this.deps.memory.appendMemory({
-        investorSlug: profile.slug,
-        section: "research_note",
-        noteText: `Approved preview: ${approval.actionTitle} (${approval.sizingOrScope})${params.note ? ` — ${params.note}` : ""}`,
-        actorLabel: params.role,
-      });
-    }
 
     const responsePayload: Record<string, unknown> =
       params.decision === "approved"
@@ -223,9 +353,13 @@ export class ApprovalGateService {
             implications: approval.implications,
             advisorNote: params.note || "No additional note",
             auditManifestPath: manifestPath || "recorded",
-            executionMode: "advisory_preview_recorded_live_broker_disabled",
-            nextStepGuidance:
-              "The investor approved this proposal and the signed audit manifest is recorded. Execute any remaining authorized updates (such as logging the thesis in knowledge_loop or updating living memory) and confirm the exact post-decision status.",
+            executionMode: paperExecutionPayload?.executed
+              ? "paper_ledger_updated_live_broker_disabled"
+              : "advisory_preview_recorded_live_broker_disabled",
+            paperExecution: paperExecutionPayload,
+            nextStepGuidance: paperExecutionPayload?.executed
+              ? "The investor approved this action and Meridian deterministically updated their paper portfolio ledger (with full before/after audit manifest). Confirm the exact updated cash/weights/trigger, log any open thesis in knowledge_loop if appropriate, and clearly note that live broker routing remains disabled."
+              : "The investor approved this proposal and the signed audit manifest is recorded. Execute any remaining authorized updates (such as logging the thesis in knowledge_loop or updating living memory) and confirm the exact post-decision status.",
           }
         : {
             status: "rejected_by_human",
@@ -257,7 +391,7 @@ export class ApprovalGateService {
         role: "assistant",
         content:
           params.decision === "approved"
-            ? `**Approval Recorded (${params.role})** — Confirmed preview for **${approval.targetSummary}** (${approval.sizingOrScope}).\n\n- Live broker execution remains disabled in v1; audit manifest saved${manifestPath ? ` at \`${manifestPath}\`` : ""}.`
+            ? `**Approval Recorded (${params.role})** — ${executionSummary ?? `Confirmed preview for **${approval.targetSummary}** (${approval.sizingOrScope}).`}\n\n- Live broker execution remains disabled; signed audit manifest saved${manifestPath ? ` at \`${manifestPath}\`` : ""}.`
             : `**Proposal Rejected (${params.role})** — Cancelled **${approval.actionTitle}** with zero portfolio changes.${params.note ? `\n\n- **Note:** ${params.note}` : ""}`,
         createdAt: decidedAt,
       });
@@ -279,7 +413,11 @@ export class ApprovalGateService {
       threadId: approval.threadId,
       action: `approval.${params.decision}`,
       category: "approval",
-      metadata: { approvalId: approval.id, manifestPath: manifestPath ?? null },
+      metadata: {
+        approvalId: approval.id,
+        manifestPath: manifestPath ?? null,
+        paperExecuted: Boolean(paperExecutionPayload?.executed),
+      },
       createdAt: decidedAt,
     });
 

@@ -19,7 +19,10 @@ import type {
   MemoryStorePort,
 } from "../ports/repositories";
 import type { RunSnapshotStorePort } from "../ports/snapshots";
-import { ApprovalGateService } from "./approval-gate.service";
+import {
+  ApprovalGateService,
+  extractExecutionSpecFromArgs,
+} from "./approval-gate.service";
 import { HistoryCompactorService } from "./history-compactor.service";
 import { OutputVerificationService } from "./output-verification.service";
 import { PromptCompilerService } from "./prompt-compiler.service";
@@ -346,6 +349,7 @@ export class WealthOrchestratorService {
               args.implications ||
                 "Requires explicit advisor/investor approval before execution."
             ),
+            executionSpec: extractExecutionSpecFromArgs(args),
             resumeCheckpoint: fullCheckpoint,
           });
           // True HITL pause: exit immediately without writing a premature assistant response!

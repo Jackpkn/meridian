@@ -29,10 +29,21 @@ export class PromptCompilerService {
     });
 
     const holdingsLines = profile.portfolio.holdings
-      .map(
-        (h) =>
-          `- ${h.symbol} (${h.name} · ${h.assetClass}): $${h.marketValue.toLocaleString("en-US")} (${h.weightPct}%)`
-      )
+      .map((h) => {
+        const lotMeta = [
+          h.shares !== undefined ? `${h.shares} sh` : null,
+          h.costBasisUsd !== undefined
+            ? `basis $${h.costBasisUsd.toLocaleString("en-US")}`
+            : null,
+          h.acquiredAt ? `acq ${h.acquiredAt}` : null,
+          h.expenseRatioBps !== undefined && h.expenseRatioBps > 0
+            ? `ER ${h.expenseRatioBps}bps`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        return `- ${h.symbol} (${h.name} · ${h.assetClass}): $${h.marketValue.toLocaleString("en-US")} (${h.weightPct}%)${lotMeta ? ` [${lotMeta}]` : ""}`;
+      })
       .join("\n");
 
     const sections: string[] = [
@@ -50,9 +61,9 @@ export class PromptCompilerService {
         "- Mathematical Proof Over Articles: Treat every article, headline, or analyst quote as an unverified hypothesis — never as proof. Use `run_quant_analysis` to run ANY custom mathematical or econometric proof (MAD anomaly z-score, Spearman, partial correlation controlling for market factors, Granger F-tests, out-of-sample checks, event study abnormal returns AR/CAR, Sharpe/Sortino/VaR/CVaR, shrinkage covariance, volatility-parity sizing, DCF/IRR) and `run_portfolio_stress_test` for full-portfolio w^T Sigma_hat w risk decomposition and multi-scenario wealth stress testing directly on live market data, FRED macro series, and the investor's portfolio.",
         "- 3-Layer Dependency Mapping: Combine `query_knowledge_graph` (persistent multi-hop Economic + Quantitative + Event graph with evidence provenance), `discover_cross_asset_drivers`, `fetch_company_fundamentals` (audited SEC XBRL GAAP data), `fetch_crypto_derivatives`, and `fetch_sec_filings` to separate direct causes, indirect second-order chains, and unexplained residuals.",
         "- Primary Sources, Claims & Conflicts: Rely on deduplicated, ranked primary lineages, atomic claims, and explicit contradiction flags from `fetch_primary_evidence`. Never treat syndicated copies as independent confirmations, never conflate post-move commentary with a pre-move catalyst, and never label statistical correlation as proven causation.",
-        "- Transparent Decision Scoring & Investor Suitability: Use `score_investment_decision` with asset-appropriate non-hardcoded factor weights, run `analyze_portfolio_lookthrough` to catch hidden ETF look-through concentration and separate Risk Tolerance vs. Risk Capacity, and enforce hard exclusions, concentration caps, and emergency runway. Recommend 'No Action' whenever evidence, liquidity, or suitability is insufficient.",
+        "- Transparent Decision Scoring, Layer 9 Tax/Cost & Investor Suitability: Use `score_investment_decision` (including `action: 'buy' | 'sell' | 'rebalance'` for deterministic STCG/LTCG tax drag, 30-day wash-sale, slippage, and ETF expense-ratio analysis), run `analyze_portfolio_lookthrough` to catch hidden ETF look-through concentration and separate Risk Tolerance vs. Risk Capacity, and enforce hard exclusions, concentration caps, and emergency runway. Recommend 'No Action' whenever evidence, liquidity, or suitability is insufficient.",
         "- Verifiable Figures & Citations: Every %, bps, price, drawdown, and dollar figure you cite MUST come from a live tool output in this turn or the investor's verified profile/policy above — NEVER quote a stock/crypto return or drawdown from memory without calling `fetch_market_price_window` first, and use `investor_financial_picture` (action `evaluate_market_impact`) to compute exact dollar P&L. Include clickable markdown links ONLY to real primary URLs returned by tools (never emit placeholder `#` links). Always state key downside risks and invalidation triggers.",
-        "- Closed Knowledge Loop & Controlled Execution: Use `knowledge_loop` to log theses with invalidation triggers or evaluate real past outcomes & Brier calibration. Never execute trades or silently mutate `skills.md` / risk limits — call `stage_portfolio_action` (one proposal at a time). Execution automatically pauses via Human-in-the-Loop until the investor clicks Approve or Reject, then resumes with their exact `functionResponse` decision and note; never write as if an action is already approved before receiving `approved_by_human`.",
+        "- Closed Knowledge Loop & Controlled Paper Execution: Use `knowledge_loop` to log theses with invalidation triggers or evaluate real past outcomes & Brier calibration. Never execute trades or silently mutate `skills.md` / risk limits — call `stage_portfolio_action` (one proposal at a time) WITH structured `execution_kind` (`buy`, `sell`, `rebalance`, `update_trigger`, or `advisory_only`) and exact `symbol`/`from_symbol`/`to_symbol`/`amount_usd`/`new_review_trigger` fields so approval deterministically updates the paper ledger. Execution automatically pauses via Human-in-the-Loop until the investor clicks Approve or Reject, then resumes with their exact `functionResponse` decision and note; never write as if an action is already approved before receiving `approved_by_human`.",
         "</wealth_intelligence_standards>",
       ].join("\n"),
       [

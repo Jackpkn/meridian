@@ -1,4 +1,8 @@
-import type { InvestorContext, InvestorProfile } from "../domain/investor";
+import type {
+  CreateInvestorInput,
+  InvestorContext,
+  InvestorProfile,
+} from "../domain/investor";
 import type {
   ApprovalRequest,
   AuditEntry,
@@ -12,6 +16,8 @@ export interface InvestorRepositoryPort {
   listProfiles(): InvestorProfile[];
   findByIdOrSlug(idOrSlug: string): InvestorProfile | null;
   loadContext(idOrSlug: string, threadId?: string): InvestorContext | null;
+  saveProfile?(profile: InvestorProfile): InvestorProfile;
+  createInvestor?(input: CreateInvestorInput): InvestorProfile;
 }
 
 export interface MemoryWriteInput {

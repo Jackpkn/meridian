@@ -59,6 +59,35 @@ export interface ToolExecution {
   completedAt?: string;
 }
 
+export const PaperExecutionSpecSchema = z.object({
+  kind: z.enum([
+    "buy",
+    "sell",
+    "rebalance",
+    "update_trigger",
+    "update_constraints",
+    "advisory_only",
+  ]),
+  symbol: z.string().optional(),
+  fromSymbol: z.string().optional(),
+  toSymbol: z.string().optional(),
+  amountUsd: z.number().nonnegative().optional(),
+  assetClass: z.string().optional(),
+  name: z.string().optional(),
+  newReviewTrigger: z.string().optional(),
+  constraintPatch: z
+    .object({
+      minEmergencyRunwayMonths: z.number().min(0).optional(),
+      maxSingleStockPct: z.number().min(0).max(100).optional(),
+      maxCommoditiesPct: z.number().min(0).max(100).optional(),
+      maxCryptoPct: z.number().min(0).max(100).optional(),
+      exclusions: z.array(z.string()).optional(),
+    })
+    .optional(),
+});
+
+export type PaperExecutionSpec = z.infer<typeof PaperExecutionSpecSchema>;
+
 export interface ApprovalRequest {
   id: string;
   runId: string;
@@ -74,6 +103,10 @@ export interface ApprovalRequest {
   decidedAt?: string;
   decidedByRole?: AdvisorRole;
   decisionNote?: string;
+  /** Structured paper-ledger or mandate mutation spec executed deterministically upon approval. */
+  executionSpec?: PaperExecutionSpec;
+  /** Human-readable summary of the executed paper-ledger update (after approval). */
+  executionSummary?: string;
   /** Official Gemini HITL checkpoint persisted while paused on an intercepted functionCall. */
   resumeCheckpoint?: HitlResumeCheckpoint;
 }

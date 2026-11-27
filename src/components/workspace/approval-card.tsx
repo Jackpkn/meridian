@@ -86,6 +86,12 @@ export function ApprovalCard({ approval }: ApprovalCardProps) {
             <span className="font-medium text-ink">Scope: </span>
             {approval.sizingOrScope}
           </div>
+          {approval.executionSummary && (
+            <div className="rounded-md border border-emerald-500/25 bg-emerald-500/8 px-2 py-1 text-emerald-800 dark:text-emerald-300">
+              <span className="font-medium">Paper Ledger: </span>
+              {approval.executionSummary}
+            </div>
+          )}
           <p className="leading-relaxed">{approval.implications}</p>
           {approval.decidedByRole && (
             <div className="font-mono text-[10.5px]">
